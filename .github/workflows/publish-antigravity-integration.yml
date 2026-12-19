@@ -11,7 +11,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: publish-antigravity-backport-v0.33.1-4
+  group: publish-antigravity-backport-v0.33.1-5
   cancel-in-progress: false
 
 jobs:
@@ -24,12 +24,12 @@ jobs:
       contents: write
     env:
       GH_REPO: CarlCypress/quotio
-      BUILD_RUN_ID: '50469542708'
-      BUILD_SHA: 3bbaee83df9f99c5e88489fd21a4a277bd35c84a
-      ARTIFACT_ID: '17303140594'
-      ARTIFACT_NAME: Quotio-v0.33.1-quota-detail-test-arm64
-      ARTIFACT_DIGEST: sha256:84875c29a48132df51a7da7c110ffae6dc1ae19c7f1a5a73a113a6329bd14a4c
-      RELEASE_TAG: backport-v0.33.1-4
+      BUILD_RUN_ID: '50472847764'
+      BUILD_SHA: 1b8cb47d3facd7f886bc0af3d445425e642ddf74
+      ARTIFACT_ID: '17304196123'
+      ARTIFACT_NAME: Quotio-v0.33.1-token-analytics-test-arm64
+      ARTIFACT_DIGEST: sha256:aec3ae802ee96758b96a466e97df0d36b39dd5d7c99b0688a9adbba755af01c2
+      RELEASE_TAG: backport-v0.33.1-5
 
     steps:
       - name: Verify successful build and download existing artifact
@@ -58,36 +58,41 @@ jobs:
         run: |
           set -euo pipefail
           cat > release-notes.md <<'RELEASE_NOTES'
-          ## Unofficial Quotio v0.33.1 backport — Antigravity quota detail
+          ## Unofficial Quotio v0.33.1 backport — Antigravity token analytics
 
-          This prerelease supersedes the combined integration prerelease `backport-v0.33.1-3`. It is distributed independently from the CarlCypress fork and is not an official Quotio release.
+          This prerelease supersedes `backport-v0.33.1-4`. It is distributed independently by the CarlCypress fork, not the original Quotio maintainers.
 
           ### Changes
 
-          - [PR #586](https://github.com/nguyenphutrong/quotio/pull/586): restore Antigravity quota summary reporting and preserve independent Argon Weekly quotas (addresses [#579](https://github.com/nguyenphutrong/quotio/issues/579), adapting upstream #570 and #571).
-          - [PR #587](https://github.com/nguyenphutrong/quotio/pull/587): support interactive account switching for Antigravity 2.x through the official `agy` CLI, including startup/status coordination and verified account identity (addresses [#413](https://github.com/nguyenphutrong/quotio/issues/413); related [#431](https://github.com/nguyenphutrong/quotio/issues/431)).
-          - [Quota detail feature](https://github.com/CarlCypress/quotio/commit/637e883ccadb9d6bfd55fd233ee611207dd4c233): add a wide menu bar submenu for each Antigravity summary account, with current remaining/used quota, reset times, and a rolling 30-day UTC history.
-          - Record the highest quota occupancy observed per group per day, independently for each account, with persistence through the existing Monitor Only snapshot store. Missing observations remain empty. This is not a token consumption history; it does not reconstruct usage before installation or between missed observations. Local Proxy mode retains the new history for the current process session.
+          - [PR #586](https://github.com/nguyenphutrong/quotio/pull/586): restore Antigravity quota summary reporting and separate Argon Weekly quotas (addresses [#579](https://github.com/nguyenphutrong/quotio/issues/579), adapting upstream #570 and #571).
+          - [PR #587](https://github.com/nguyenphutrong/quotio/pull/587): support interactive account switching for Antigravity 2.x through the official `agy` CLI, including startup/status coordination and confirmed account identity (addresses [#413](https://github.com/nguyenphutrong/quotio/issues/413); related [#431](https://github.com/nguyenphutrong/quotio/issues/431)).
+          - [Local token analytics](https://github.com/CarlCypress/quotio/commit/f7a98463ee462530cb8e4a199b6143894d0e404d): replace the quota-occupancy heatmap in the wide Antigravity submenu with actual locally recorded token counts. Reuse Codex-style summary cards and daily, weekly and cumulative calendar heatmaps, with a compact account-specific quota table.
+          - Display local total, peak daily usage, current/longest active-day streaks, today, yesterday, last 30 days, uncached input, output and cache tokens. Output already includes reasoning. Deduplicate generation identifiers across the local saved conversation stores, validate counters and timestamps, and mark incomplete reads as lower bounds.
+
+          ### Scope and privacy
+
+          - Aggregates saved local conversations across all accounts on this device. It is not an account-wide token history, a billed-cost estimate or a cross-device total. Deleted conversations or records without supported usage metadata cannot be reconstructed.
+          - Reads usage metadata only via read-only SQLite; it does not read conversation payloads or upload token statistics. The upstream Antigravity database layout is not a public API and may change. Per-account quotas remain independent of the shared local token total.
+          - The analytics feature is separate from both existing upstream PRs.
 
           ### Validation
 
-          - Core Swift package tests, architecture checks, Xcode integration tests, Apple Silicon Release build and ad-hoc signature verification passed in the [integration build](https://github.com/CarlCypress/quotio/actions/runs/50469542708).
-          - New regression tests cover per-account isolation, observed daily peaks across resets, 30-day retention, backward-compatible snapshot decoding, and submenu attachment. The detail view was also rendered with synthetic quota data in light and dark appearances.
-          - The earlier combined quota and switching fixes were manually verified in Monitor Only mode, including a cold start and macOS reboot. The new feature's CI is green; further live-account feedback is welcome.
+          - [Successful integration CI](https://github.com/CarlCypress/quotio/actions/runs/50472847764): core package tests, architecture checks, Xcode integration tests, Apple Silicon Release build and signature verification passed.
+          - Local reader fixture checks and an independent read-only comparison against real local conversation metadata passed; the new detail view was inspected in light and dark appearances with synthetic data.
+          - The reporter confirmed successful local validation of this build. Earlier versions of the quota and account-switching fixes were also manually verified after restarting Quotio and rebooting macOS.
 
           ### Assets and provenance
 
-          - Download `Quotio-v0.33.1-quota-detail-test-arm64.zip` for Apple Silicon (macOS 14 or later).
-          - Verify the archive using `SHA256SUMS.txt`. The upstream MIT license is included separately.
-          - The application is ad-hoc signed and **not Apple Developer ID signed or notarized**. Review the source and do not bypass unexpected operating-system security warnings.
-          - Build and tag target: `3bbaee83df9f99c5e88489fd21a4a277bd35c84a`. The verified build artifact is reused without recompilation.
-          - The quota fix, account-switching fix and quota detail feature remain separate source changes. The new feature is not part of either existing upstream PR.
+          - Download `Quotio-v0.33.1-token-analytics-test-arm64.zip` for Apple Silicon (macOS 14 or later).
+          - Verify the archive with `SHA256SUMS.txt`; the upstream MIT license is provided separately.
+          - The app is ad-hoc signed and **not Apple Developer ID signed or notarized**. Review the source and do not bypass unexpected operating-system security warnings.
+          - Build and tag target: `1b8cb47d3facd7f886bc0af3d445425e642ddf74`. The verified archive is reused without recompilation.
           RELEASE_NOTES
 
           gh release create "$RELEASE_TAG" \
             "dist/$ARTIFACT_NAME.zip" dist/SHA256SUMS.txt dist/UPSTREAM-LICENSE.txt \
             --target "$BUILD_SHA" \
-            --title 'Quotio v0.33.1 — Antigravity Quota Detail Backport' \
+            --title 'Quotio v0.33.1 — Antigravity Token Analytics Backport' \
             --notes-file release-notes.md \
             --prerelease --latest=false
 
@@ -97,10 +102,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh release view backport-v0.33.1-3 --json body --jq .body > previous-notes.md
-          if ! grep -Fq 'backport-v0.33.1-4' previous-notes.md; then
-            printf '\n\n**Superseded:** use [backport-v0.33.1-4](https://github.com/CarlCypress/quotio/releases/tag/backport-v0.33.1-4), which retains both fixes and adds the Antigravity quota detail panel.\n' >> previous-notes.md
-            gh release edit backport-v0.33.1-3 --notes-file previous-notes.md
+          gh release view backport-v0.33.1-4 --json body --jq .body > previous-notes.md
+          if ! grep -Fq 'backport-v0.33.1-5' previous-notes.md; then
+            printf '\n\n**Superseded:** use [backport-v0.33.1-5](https://github.com/CarlCypress/quotio/releases/tag/backport-v0.33.1-5), which retains both fixes and adds local Token analytics.\n' >> previous-notes.md
+            gh release edit backport-v0.33.1-4 --notes-file previous-notes.md
           fi
 
       - name: Verify published release
