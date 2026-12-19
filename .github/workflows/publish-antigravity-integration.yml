@@ -11,7 +11,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: publish-antigravity-backport-v0.33.1-2
+  group: publish-antigravity-backport-v0.33.1-3
   cancel-in-progress: false
 
 jobs:
@@ -24,12 +24,12 @@ jobs:
       contents: write
     env:
       GH_REPO: CarlCypress/quotio
-      BUILD_RUN_ID: '50447442281'
-      BUILD_SHA: d21420ab38ca443ec5b49348a72ba8efe8c3f77f
-      ARTIFACT_ID: '17293471954'
-      ARTIFACT_NAME: Quotio-v0.33.1-switching-test-arm64
-      ARTIFACT_DIGEST: sha256:9ac9c66eb38fd683c82448b526585a052351246b3221738bb52e420c157b3245
-      RELEASE_TAG: backport-v0.33.1-2
+      BUILD_RUN_ID: '50450970014'
+      BUILD_SHA: a3dca6f215575afd5091b960ccca404ba1f5140f
+      ARTIFACT_ID: '17294601930'
+      ARTIFACT_NAME: Quotio-v0.33.1-coldstart-test-arm64
+      ARTIFACT_DIGEST: sha256:be4e465f916520f482dd1f1b4c3811fb8276c9c2b782f8b56b991f97de4fb557
+      RELEASE_TAG: backport-v0.33.1-3
 
     steps:
       - name: Verify successful build and download existing artifact
@@ -60,27 +60,24 @@ jobs:
           cat > release-notes.md <<'RELEASE_NOTES'
           ## Unofficial backport for Quotio v0.33.1
 
-          This prerelease is distributed from the CarlCypress fork, not by the original Quotio maintainers. It combines two independently proposed changes to legacy macOS `v0.x`:
-
-          - [PR #586](https://github.com/nguyenphutrong/quotio/pull/586): restore Antigravity quota summary reporting and preserve independent Argon Weekly quotas (addresses [#579](https://github.com/nguyenphutrong/quotio/issues/579), adapting upstream #570 and #571).
-          - [PR #587](https://github.com/nguyenphutrong/quotio/pull/587): support Antigravity 2.x account switching via the official CLI (addresses [#413](https://github.com/nguyenphutrong/quotio/issues/413) on v0.x; related [#431](https://github.com/nguyenphutrong/quotio/issues/431)).
+          This prerelease replaces the earlier integration prerelease v0.33.1-2. It is distributed from the CarlCypress fork, not by the original Quotio maintainers.
 
           ### Changes
-          - Restore Gemini quota summaries and keep Argon Weekly independent.
-          - Open the browser for Google sign-in using the installed official `agy` CLI, then verify the active account before reporting a successful switch.
-          - Surface switching failures and account mismatches in the accounts screen and menu bar. Preserve legacy switching behavior.
+          - [PR #586](https://github.com/nguyenphutrong/quotio/pull/586): restore Antigravity quota summary reporting and preserve independent Argon Weekly quotas (addresses [#579](https://github.com/nguyenphutrong/quotio/issues/579), adapting upstream #570 and #571).
+          - [PR #587](https://github.com/nguyenphutrong/quotio/pull/587): support interactive account switching for Antigravity 2.x through the official `agy` CLI (addresses [#413](https://github.com/nguyenphutrong/quotio/issues/413) on v0.x; related [#431](https://github.com/nguyenphutrong/quotio/issues/431)).
+          - Coordinate startup status queries with login, perform a preflight status check and prevent background status reads from overlapping browser OAuth. Verify the actual signed-in account and surface sanitized failure categories.
 
           ### Validation
-          - Core Swift package tests, architecture checks, Xcode integration tests, and the Apple Silicon Release build passed.
-          - The reporter verified the integrated build locally with Antigravity 2.42.0 and two Google accounts. The switching flow is interactive; silent account switching is not provided.
-          - [Account-switching CI](https://github.com/CarlCypress/quotio/actions/runs/50446301666) and [integration build](https://github.com/CarlCypress/quotio/actions/runs/50447442281).
+          - Core Swift package tests, architecture checks, Xcode integration tests and the Apple Silicon Release build passed, including the new cold-start and concurrent status regression tests.
+          - The reporter confirmed successful local cold-start and macOS-reboot testing with Antigravity 2.42.0. Login still requires interactive Google authorization when switching accounts; no manual CLI invocation is required in the tested workflow.
+          - [Successful integration build](https://github.com/CarlCypress/quotio/actions/runs/50450970014).
 
           ### Assets and provenance
-          - Download `Quotio-v0.33.1-switching-test-arm64.zip` for Apple Silicon (macOS 14 or later). The original verified artifact filename is retained.
+          - Download `Quotio-v0.33.1-coldstart-test-arm64.zip` for Apple Silicon (macOS 14 or later). The original verified archive filename is retained.
           - Verify the archive with `SHA256SUMS.txt`. The upstream MIT license is provided separately.
           - The app is ad-hoc signed and **not Apple Developer ID signed or notarized**. Review the source and do not bypass unexpected operating-system security warnings.
-          - Quota source: `b6156005c9aae7111e5ca8ea22ad80b8c2a63957`; switching source: `9f762c720a4b54a11e6dd1059a5e8ddfcf4dc023`.
-          - Build and tag target: `d21420ab38ca443ec5b49348a72ba8efe8c3f77f` (both fixes plus the isolated build workflow). The original tested archive is reused without recompilation.
+          - Quota source: `b6156005c9aae7111e5ca8ea22ad80b8c2a63957`; account-switching source: `7344357941dc4dc72200022669bc59a98336e71f`.
+          - Build and tag target: `a3dca6f215575afd5091b960ccca404ba1f5140f` (both fixes plus the isolated build workflow). The original tested archive is reused without recompilation.
           RELEASE_NOTES
 
           gh release create "$RELEASE_TAG" \
@@ -89,6 +86,18 @@ jobs:
             --title 'Quotio v0.33.1 — Antigravity Quota and Account Switching Backport' \
             --notes-file release-notes.md \
             --prerelease --latest=false
+
+      - name: Mark previous prerelease superseded
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release view backport-v0.33.1-2 --json body --jq .body > previous-notes.md
+          if ! grep -Fq 'backport-v0.33.1-3' previous-notes.md; then
+            printf '\n\n**Superseded:** use [backport-v0.33.1-3](https://github.com/CarlCypress/quotio/releases/tag/backport-v0.33.1-3), which includes the cold-start follow-up and subsequent local validation.\n' >> previous-notes.md
+            gh release edit backport-v0.33.1-2 --notes-file previous-notes.md
+          fi
 
       - name: Verify published release
         env:
