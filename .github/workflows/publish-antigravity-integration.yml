@@ -11,7 +11,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: publish-antigravity-backport-v0.33.1-3
+  group: publish-antigravity-backport-v0.33.1-4
   cancel-in-progress: false
 
 jobs:
@@ -24,12 +24,12 @@ jobs:
       contents: write
     env:
       GH_REPO: CarlCypress/quotio
-      BUILD_RUN_ID: '50450970014'
-      BUILD_SHA: a3dca6f215575afd5091b960ccca404ba1f5140f
-      ARTIFACT_ID: '17294601930'
-      ARTIFACT_NAME: Quotio-v0.33.1-coldstart-test-arm64
-      ARTIFACT_DIGEST: sha256:be4e465f916520f482dd1f1b4c3811fb8276c9c2b782f8b56b991f97de4fb557
-      RELEASE_TAG: backport-v0.33.1-3
+      BUILD_RUN_ID: '50469542708'
+      BUILD_SHA: 3bbaee83df9f99c5e88489fd21a4a277bd35c84a
+      ARTIFACT_ID: '17303140594'
+      ARTIFACT_NAME: Quotio-v0.33.1-quota-detail-test-arm64
+      ARTIFACT_DIGEST: sha256:84875c29a48132df51a7da7c110ffae6dc1ae19c7f1a5a73a113a6329bd14a4c
+      RELEASE_TAG: backport-v0.33.1-4
 
     steps:
       - name: Verify successful build and download existing artifact
@@ -58,32 +58,36 @@ jobs:
         run: |
           set -euo pipefail
           cat > release-notes.md <<'RELEASE_NOTES'
-          ## Unofficial backport for Quotio v0.33.1
+          ## Unofficial Quotio v0.33.1 backport — Antigravity quota detail
 
-          This prerelease replaces the earlier integration prerelease v0.33.1-2. It is distributed from the CarlCypress fork, not by the original Quotio maintainers.
+          This prerelease supersedes the combined integration prerelease `backport-v0.33.1-3`. It is distributed independently from the CarlCypress fork and is not an official Quotio release.
 
           ### Changes
+
           - [PR #586](https://github.com/nguyenphutrong/quotio/pull/586): restore Antigravity quota summary reporting and preserve independent Argon Weekly quotas (addresses [#579](https://github.com/nguyenphutrong/quotio/issues/579), adapting upstream #570 and #571).
-          - [PR #587](https://github.com/nguyenphutrong/quotio/pull/587): support interactive account switching for Antigravity 2.x through the official `agy` CLI (addresses [#413](https://github.com/nguyenphutrong/quotio/issues/413) on v0.x; related [#431](https://github.com/nguyenphutrong/quotio/issues/431)).
-          - Coordinate startup status queries with login, perform a preflight status check and prevent background status reads from overlapping browser OAuth. Verify the actual signed-in account and surface sanitized failure categories.
+          - [PR #587](https://github.com/nguyenphutrong/quotio/pull/587): support interactive account switching for Antigravity 2.x through the official `agy` CLI, including startup/status coordination and verified account identity (addresses [#413](https://github.com/nguyenphutrong/quotio/issues/413); related [#431](https://github.com/nguyenphutrong/quotio/issues/431)).
+          - [Quota detail feature](https://github.com/CarlCypress/quotio/commit/637e883ccadb9d6bfd55fd233ee611207dd4c233): add a wide menu bar submenu for each Antigravity summary account, with current remaining/used quota, reset times, and a rolling 30-day UTC history.
+          - Record the highest quota occupancy observed per group per day, independently for each account, with persistence through the existing Monitor Only snapshot store. Missing observations remain empty. This is not a token consumption history; it does not reconstruct usage before installation or between missed observations. Local Proxy mode retains the new history for the current process session.
 
           ### Validation
-          - Core Swift package tests, architecture checks, Xcode integration tests and the Apple Silicon Release build passed, including the new cold-start and concurrent status regression tests.
-          - The reporter confirmed successful local cold-start and macOS-reboot testing with Antigravity 2.42.0. Login still requires interactive Google authorization when switching accounts; no manual CLI invocation is required in the tested workflow.
-          - [Successful integration build](https://github.com/CarlCypress/quotio/actions/runs/50450970014).
+
+          - Core Swift package tests, architecture checks, Xcode integration tests, Apple Silicon Release build and ad-hoc signature verification passed in the [integration build](https://github.com/CarlCypress/quotio/actions/runs/50469542708).
+          - New regression tests cover per-account isolation, observed daily peaks across resets, 30-day retention, backward-compatible snapshot decoding, and submenu attachment. The detail view was also rendered with synthetic quota data in light and dark appearances.
+          - The earlier combined quota and switching fixes were manually verified in Monitor Only mode, including a cold start and macOS reboot. The new feature's CI is green; further live-account feedback is welcome.
 
           ### Assets and provenance
-          - Download `Quotio-v0.33.1-coldstart-test-arm64.zip` for Apple Silicon (macOS 14 or later). The original verified archive filename is retained.
-          - Verify the archive with `SHA256SUMS.txt`. The upstream MIT license is provided separately.
-          - The app is ad-hoc signed and **not Apple Developer ID signed or notarized**. Review the source and do not bypass unexpected operating-system security warnings.
-          - Quota source: `b6156005c9aae7111e5ca8ea22ad80b8c2a63957`; account-switching source: `7344357941dc4dc72200022669bc59a98336e71f`.
-          - Build and tag target: `a3dca6f215575afd5091b960ccca404ba1f5140f` (both fixes plus the isolated build workflow). The original tested archive is reused without recompilation.
+
+          - Download `Quotio-v0.33.1-quota-detail-test-arm64.zip` for Apple Silicon (macOS 14 or later).
+          - Verify the archive using `SHA256SUMS.txt`. The upstream MIT license is included separately.
+          - The application is ad-hoc signed and **not Apple Developer ID signed or notarized**. Review the source and do not bypass unexpected operating-system security warnings.
+          - Build and tag target: `3bbaee83df9f99c5e88489fd21a4a277bd35c84a`. The verified build artifact is reused without recompilation.
+          - The quota fix, account-switching fix and quota detail feature remain separate source changes. The new feature is not part of either existing upstream PR.
           RELEASE_NOTES
 
           gh release create "$RELEASE_TAG" \
             "dist/$ARTIFACT_NAME.zip" dist/SHA256SUMS.txt dist/UPSTREAM-LICENSE.txt \
             --target "$BUILD_SHA" \
-            --title 'Quotio v0.33.1 — Antigravity Quota and Account Switching Backport' \
+            --title 'Quotio v0.33.1 — Antigravity Quota Detail Backport' \
             --notes-file release-notes.md \
             --prerelease --latest=false
 
@@ -93,10 +97,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh release view backport-v0.33.1-2 --json body --jq .body > previous-notes.md
-          if ! grep -Fq 'backport-v0.33.1-3' previous-notes.md; then
-            printf '\n\n**Superseded:** use [backport-v0.33.1-3](https://github.com/CarlCypress/quotio/releases/tag/backport-v0.33.1-3), which includes the cold-start follow-up and subsequent local validation.\n' >> previous-notes.md
-            gh release edit backport-v0.33.1-2 --notes-file previous-notes.md
+          gh release view backport-v0.33.1-3 --json body --jq .body > previous-notes.md
+          if ! grep -Fq 'backport-v0.33.1-4' previous-notes.md; then
+            printf '\n\n**Superseded:** use [backport-v0.33.1-4](https://github.com/CarlCypress/quotio/releases/tag/backport-v0.33.1-4), which retains both fixes and adds the Antigravity quota detail panel.\n' >> previous-notes.md
+            gh release edit backport-v0.33.1-3 --notes-file previous-notes.md
           fi
 
       - name: Verify published release
