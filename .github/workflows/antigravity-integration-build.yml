@@ -1,4 +1,4 @@
-name: Build Antigravity quota detail test
+name: Build Antigravity token analytics test
 
 on:
   push:
@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
 
       - name: Verify integration diff
-        run: git diff --check a3dca6f215575afd5091b960ccca404ba1f5140f HEAD
+        run: git diff --check 3bbaee83df9f99c5e88489fd21a4a277bd35c84a HEAD
 
       - name: Setup Xcode
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
@@ -64,14 +64,14 @@ jobs:
           /usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
           /usr/bin/file "$app/Contents/MacOS/Quotio"
           mkdir -p dist
-          /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" dist/Quotio-v0.33.1-quota-detail-test-arm64.zip
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" dist/Quotio-v0.33.1-token-analytics-test-arm64.zip
           cp LICENSE dist/UPSTREAM-LICENSE.txt
-          (cd dist && shasum -a 256 Quotio-v0.33.1-quota-detail-test-arm64.zip > SHA256SUMS.txt)
+          (cd dist && shasum -a 256 Quotio-v0.33.1-token-analytics-test-arm64.zip > SHA256SUMS.txt)
 
       - name: Upload build artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Quotio-v0.33.1-quota-detail-test-arm64
+          name: Quotio-v0.33.1-token-analytics-test-arm64
           path: dist/
           if-no-files-found: error
           retention-days: 30
