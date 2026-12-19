@@ -1,0 +1,77 @@
+name: Build Antigravity integration test
+
+on:
+  push:
+    branches:
+      - ci/antigravity-account-switching-build
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: antigravity-integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-and-package:
+    runs-on: macos-15
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+
+      - name: Verify integration diff
+        run: git diff --check f234d99b359f586c237dcf9fddf67c99e691c192 HEAD
+
+      - name: Setup Xcode
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: '26.1'
+
+      - name: Test core package
+        run: swift test --package-path Packages/QuotioCore
+
+      - name: Install ripgrep
+        run: HOMEBREW_NO_AUTO_UPDATE=1 brew install ripgrep
+
+      - name: Check architecture boundaries
+        run: ./apps/macos/scripts/check_architecture.sh
+
+      - name: Test app
+        run: >-
+          xcodebuild -project apps/macos/Quotio.xcodeproj -scheme Quotio
+          -configuration Debug -destination 'platform=macOS'
+          CODE_SIGNING_ALLOWED=NO test
+
+      - name: Build Apple Silicon app
+        run: >-
+          xcodebuild -project apps/macos/Quotio.xcodeproj -scheme Quotio
+          -configuration Release -destination 'platform=macOS'
+          -derivedDataPath "$RUNNER_TEMP/QuotioBuild"
+          ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO build
+
+      - name: Package ad-hoc signed app
+        shell: bash
+        run: |
+          app="$RUNNER_TEMP/QuotioBuild/Build/Products/Release/Quotio.app"
+          test -d "$app"
+          /usr/bin/codesign --force --deep --sign - "$app"
+          /usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
+          /usr/bin/file "$app/Contents/MacOS/Quotio"
+          mkdir -p dist
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" dist/Quotio-v0.33.1-switching-test-arm64.zip
+          cp LICENSE dist/UPSTREAM-LICENSE.txt
+          (cd dist && shasum -a 256 Quotio-v0.33.1-switching-test-arm64.zip > SHA256SUMS.txt)
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Quotio-v0.33.1-switching-test-arm64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
