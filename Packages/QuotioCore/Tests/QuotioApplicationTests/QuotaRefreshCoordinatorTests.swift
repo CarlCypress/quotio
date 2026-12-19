@@ -46,6 +46,46 @@ final class QuotaRefreshCoordinatorTests: XCTestCase {
         XCTAssertEqual(saved.last?.snapshot.quotas[.codex], ["same@example.com": fresh])
     }
 
+    func testAntigravityHistoryIsAccountScopedAndOnlyRecordsSuccessfulRefreshes() async {
+        let date = Date(timeIntervalSince1970: 1_000)
+        let metric = "antigravity-gemini-session"
+        func quota(_ remaining: Double) -> ProviderQuota {
+            ProviderQuota(
+                models: [QuotaMetric(name: metric, percentage: remaining, resetTime: "")],
+                lastUpdated: date
+            )
+        }
+        let fetcher = StubQuotaFetcher(provider: .antigravity, outputs: [
+            QuotaProviderOutput(quotas: ["first": quota(20), "second": quota(100)]),
+            QuotaProviderOutput(quotas: ["first": quota(90)]),
+            nil
+        ])
+        let store = MemoryQuotaStore()
+        let coordinator = makeCoordinator(fetchers: [fetcher], store: store)
+        _ = await coordinator.refresh(QuotaFetchRequest(provider: .antigravity, mode: .monitor))
+        _ = await coordinator.refresh(QuotaFetchRequest(
+            provider: .antigravity, scope: .account("first"), mode: .monitor
+        ))
+        let failed = await coordinator.refresh(QuotaFetchRequest(
+            provider: .antigravity, scope: .account("first"), mode: .monitor
+        ))
+
+        let accounts = failed.quotas[.antigravity]
+        XCTAssertEqual(accounts?["first"]?.models.first?.percentage, 90)
+        XCTAssertEqual(accounts?["first"]?.antigravityHistory?.peakUsedPercentage(for: metric, on: date), 80)
+        XCTAssertEqual(accounts?["second"]?.antigravityHistory?.peakUsedPercentage(for: metric, on: date), 0)
+
+        let saved = await store.saved
+        XCTAssertEqual(saved.last?.snapshot.quotas[.antigravity], accounts)
+
+        await coordinator.removeQuota(
+            for: QuotaAccountID(provider: .antigravity, accountKey: "first"), mode: .monitor
+        )
+        let removed = await coordinator.snapshot
+        XCTAssertNil(removed.quotas[.antigravity]?["first"])
+        XCTAssertNotNil(removed.quotas[.antigravity]?["second"]?.antigravityHistory)
+    }
+
     func testConcurrentRefreshesForProviderShareOneFetch() async {
         let gate = AsyncGate()
         let fetcher = StubQuotaFetcher(

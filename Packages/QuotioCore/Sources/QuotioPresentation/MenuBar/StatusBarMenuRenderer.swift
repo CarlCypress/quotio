@@ -239,15 +239,20 @@ final class StatusBarMenuRenderer {
 
         let item = viewItem(for: cardView)
 
-        let isAntigravitySummary = provider == .antigravity
-            && account.quota.models.contains { $0.name.hasPrefix("antigravity-") }
-
         if provider == .codex, let analytics = account.quota.analytics, !analytics.isEmpty {
             let submenu = buildCodexAnalyticsSubmenu(analytics: analytics)
             item.submenu = submenu
-        } else if provider == .antigravity && !account.quota.models.isEmpty && !isAntigravitySummary {
-            let submenu = buildAntigravitySubmenu(data: account.quota)
-            item.submenu = submenu
+        } else if provider == .antigravity, !account.quota.isForbidden, !account.quota.models.isEmpty {
+            if account.quota.models.contains(where: AntigravityQuotaHistory.isSummaryMetric) {
+                let submenu = makeMenu()
+                submenu.addItem(viewItem(for: AntigravityQuotaDetailSection(
+                    quota: account.quota,
+                    email: account.email.masked(if: snapshot.displaySettings.hideSensitiveInfo)
+                ), width: 640))
+                item.submenu = submenu
+            } else {
+                item.submenu = buildAntigravitySubmenu(data: account.quota)
+            }
         }
 
         return item
@@ -264,14 +269,10 @@ final class StatusBarMenuRenderer {
     private func buildAntigravitySubmenu(data: ProviderQuota) -> NSMenu {
         let submenu = makeMenu()
 
-        let hasSummary = data.models.contains { $0.name.hasPrefix("antigravity-") }
-        let allModels = hasSummary ? data.models : data.models.sorted { $0.name < $1.name }
-
-        for model in allModels {
-            let isSummary = model.name.hasPrefix("antigravity-")
+        for model in data.models.sorted(by: { $0.name < $1.name }) {
             let modelItem = viewItem(for: MenuModelDetailView(
                 model: model,
-                showRawName: !isSummary,
+                showRawName: true,
                 settings: snapshot.displaySettings
             ))
             submenu.addItem(modelItem)

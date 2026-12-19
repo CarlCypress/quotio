@@ -311,6 +311,22 @@ public actor QuotaRefreshCoordinator: LifecycleCancelling {
             snapshot.quotas[provider] ?? [:],
             aliases: output.accountAliases
         )
+        if provider == .antigravity {
+            for (key, quota) in output.quotas {
+                let old = previous[key]
+                var updated = quota
+                let history = old?.antigravityHistory ?? AntigravityQuotaHistory()
+                // Only successful fetch results are observations; cached results
+                // retained after failures are never recorded as new usage.
+                if old.map({ quota.lastUpdated < $0.lastUpdated }) == true {
+                    updated.antigravityHistory = old?.antigravityHistory
+                } else {
+                    let recorded = history.recording(quota, now: now)
+                    updated.antigravityHistory = recorded.days.isEmpty ? nil : recorded
+                }
+                output.quotas[key] = updated
+            }
+        }
         let credentialAccountKeys = output.credentialAccountKeys.map { keys in
             Set(keys.compactMap { key in
                 let canonicalKey = output.accountAliases[key] ?? key

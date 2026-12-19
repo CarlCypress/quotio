@@ -215,6 +215,7 @@ public struct ProviderQuota: Codable, Equatable, Sendable {
     public var planType: String?
     public var tokenExpiresAt: Date?
     public var analytics: QuotaAnalytics?
+    public var antigravityHistory: AntigravityQuotaHistory?
     public var accountDisplayName: String?
 
     public init(
@@ -224,7 +225,8 @@ public struct ProviderQuota: Codable, Equatable, Sendable {
         planType: String? = nil,
         tokenExpiresAt: Date? = nil,
         analytics: QuotaAnalytics? = nil,
-        accountDisplayName: String? = nil
+        accountDisplayName: String? = nil,
+        antigravityHistory: AntigravityQuotaHistory? = nil
     ) {
         self.models = models
         self.lastUpdated = lastUpdated
@@ -233,6 +235,7 @@ public struct ProviderQuota: Codable, Equatable, Sendable {
         self.tokenExpiresAt = tokenExpiresAt
         self.analytics = analytics
         self.accountDisplayName = accountDisplayName
+        self.antigravityHistory = antigravityHistory
     }
 }
 
