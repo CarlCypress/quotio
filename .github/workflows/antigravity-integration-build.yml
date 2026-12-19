@@ -22,7 +22,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 5
+          fetch-depth: 8
           persist-credentials: false
 
       - name: Verify integration diff
@@ -64,14 +64,14 @@ jobs:
           /usr/bin/codesign --verify --deep --strict --verbose=2 "$app"
           /usr/bin/file "$app/Contents/MacOS/Quotio"
           mkdir -p dist
-          /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" dist/Quotio-v0.33.1-switching-test-arm64.zip
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$app" dist/Quotio-v0.33.1-coldstart-test-arm64.zip
           cp LICENSE dist/UPSTREAM-LICENSE.txt
-          (cd dist && shasum -a 256 Quotio-v0.33.1-switching-test-arm64.zip > SHA256SUMS.txt)
+          (cd dist && shasum -a 256 Quotio-v0.33.1-coldstart-test-arm64.zip > SHA256SUMS.txt)
 
       - name: Upload build artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: Quotio-v0.33.1-switching-test-arm64
+          name: Quotio-v0.33.1-coldstart-test-arm64
           path: dist/
           if-no-files-found: error
           retention-days: 30
