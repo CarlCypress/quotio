@@ -1,0 +1,93 @@
+name: Publish verified Antigravity backport
+
+on:
+  push:
+    branches:
+      - ci/publish-antigravity-backport
+    paths:
+      - '.github/workflows/publish-antigravity-backport.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: publish-antigravity-backport-v0.33.1-1
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'CarlCypress/quotio' && github.ref == 'refs/heads/ci/publish-antigravity-backport'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_REPO: CarlCypress/quotio
+      BUILD_RUN_ID: '50442318200'
+      BUILD_SHA: 9e3c3696d2c24f816843ba5f8675d5f035490674
+      ARTIFACT_ID: '17291107923'
+      ARTIFACT_NAME: Quotio-v0.33.1-backport-arm64
+      ARTIFACT_DIGEST: sha256:6842e2a94c00be742c37115a078645c13d0a06b9faa18b00e630be49bc237476
+      RELEASE_TAG: backport-v0.33.1-1
+
+    steps:
+      - name: Verify successful build and download existing artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh run view "$BUILD_RUN_ID" --json conclusion --jq .conclusion)" = success
+          test "$(gh run view "$BUILD_RUN_ID" --json headSha --jq .headSha)" = "$BUILD_SHA"
+          metadata="$(gh api "repos/$GH_REPO/actions/artifacts/$ARTIFACT_ID")"
+          test "$(jq -r .name <<<"$metadata")" = "$ARTIFACT_NAME"
+          test "$(jq -r .expired <<<"$metadata")" = false
+          test "$(jq -r .digest <<<"$metadata")" = "$ARTIFACT_DIGEST"
+          test "$(jq -r .workflow_run.id <<<"$metadata")" = "$BUILD_RUN_ID"
+          mkdir dist
+          gh run download "$BUILD_RUN_ID" --name "$ARTIFACT_NAME" --dir dist
+          test -f "dist/$ARTIFACT_NAME.zip"
+          test -f dist/UPSTREAM-LICENSE.txt
+          (cd dist && sha256sum --check SHA256SUMS.txt)
+
+      - name: Publish unofficial prerelease with verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<'RELEASE_NOTES'
+          ## Unofficial backport for Quotio v0.33.1
+
+          This prerelease is distributed from the CarlCypress fork, not by the original Quotio maintainers. It addresses the legacy stable-channel quota issue reported in [#579](https://github.com/nguyenphutrong/quotio/issues/579) and implements the code proposed in [PR #586](https://github.com/nguyenphutrong/quotio/pull/586).
+
+          ### Changes
+          - Restore Gemini quota summary retrieval using the hub User-Agent only for the summary endpoint (adapted from upstream PR #570).
+          - Keep Argon Weekly independent from Gemini Weekly and localize its label (adapted from upstream PR #571).
+          - Preserve existing account selection, OAuth, proxy, and update behavior.
+
+          ### Validation
+          - Core Swift package tests, architecture checks, Xcode integration tests, and the Apple Silicon Release build passed.
+          - The reporter verified quota display using real Antigravity accounts in Monitor Only mode. Individual reset-time comparisons were not recorded.
+          - IDE account switching remains a separate known issue and is not included in this backport.
+
+          ### Assets and provenance
+          - Download `Quotio-v0.33.1-backport-arm64.zip` for Apple Silicon (macOS 14 or later).
+          - Verify the archive with `SHA256SUMS.txt`. The upstream MIT license is provided separately.
+          - This app is ad-hoc signed and **not Apple Developer ID signed or notarized**. Review the source and do not bypass unexpected operating-system security warnings.
+          - These are the original artifacts from the [successful macOS build](https://github.com/CarlCypress/quotio/actions/runs/50442318200), not a new build.
+          - PR source: `b6156005c9aae7111e5ca8ea22ad80b8c2a63957`; build and tag target: `9e3c3696d2c24f816843ba5f8675d5f035490674` (the source plus the isolated build workflow).
+          RELEASE_NOTES
+
+          gh release create "$RELEASE_TAG" \
+            "dist/$ARTIFACT_NAME.zip" dist/SHA256SUMS.txt dist/UPSTREAM-LICENSE.txt \
+            --target "$BUILD_SHA" \
+            --title 'Quotio v0.33.1 — Antigravity Quota Backport' \
+            --notes-file release-notes.md \
+            --prerelease --latest=false
+
+      - name: Verify published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release view "$RELEASE_TAG" --json url,tagName,isPrerelease,assets
