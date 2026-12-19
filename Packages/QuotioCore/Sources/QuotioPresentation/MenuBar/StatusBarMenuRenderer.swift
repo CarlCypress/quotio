@@ -247,7 +247,8 @@ final class StatusBarMenuRenderer {
                 let submenu = makeMenu()
                 submenu.addItem(viewItem(for: AntigravityQuotaDetailSection(
                     quota: account.quota,
-                    email: account.email.masked(if: snapshot.displaySettings.hideSensitiveInfo)
+                    email: account.email.masked(if: snapshot.displaySettings.hideSensitiveInfo),
+                    tokenUsage: snapshot.antigravityTokenUsage
                 ), width: 640))
                 item.submenu = submenu
             } else {
@@ -1257,7 +1258,7 @@ private struct ResetCreditChip: View {
     }
 }
 
-private struct AnalyticsMetricStripView: View {
+struct AnalyticsMetricStripView: View {
     let rows: [QuotaAnalyticsRow]
 
     var body: some View {
@@ -1318,7 +1319,7 @@ private struct AnalyticsMetricTileView: View {
     }
 }
 
-private enum AnalyticsTrendMode: String, CaseIterable, Identifiable {
+enum AnalyticsTrendMode: String, CaseIterable, Identifiable {
     case daily
     case weekly
     case cumulative
@@ -1334,7 +1335,7 @@ private enum AnalyticsTrendMode: String, CaseIterable, Identifiable {
     }
 }
 
-private struct AnalyticsTrendModePicker: View {
+struct AnalyticsTrendModePicker: View {
     @Binding var selection: AnalyticsTrendMode
 
     var body: some View {
@@ -1496,9 +1497,10 @@ private struct AnalyticsTrendBucket: Identifiable {
     let tooltipLabel: String
 }
 
-private struct UsageTrendHeatmap: View {
+struct UsageTrendHeatmap: View {
     let points: [QuotaAnalyticsPoint]
     let mode: AnalyticsTrendMode
+    var endingAt: Date? = nil
 
     @State private var hoveredCellID: String?
     @State private var hoveredText: String?
@@ -1529,9 +1531,10 @@ private struct UsageTrendHeatmap: View {
 
     private func dailyHeatmapData() -> HeatmapData {
         let parsed = parsedPoints
-        guard let last = parsed.last?.date else {
+        guard let lastObserved = parsed.last?.date else {
             return HeatmapData(weeks: [], monthLabels: [], width: 0)
         }
+        let last = max(lastObserved, endingAt.map { calendar.startOfDay(for: $0) } ?? lastObserved)
 
         let pointByDate = parsed.reduce(into: [Date: QuotaAnalyticsPoint]()) { result, item in
             result[item.date] = item.point
@@ -1569,9 +1572,10 @@ private struct UsageTrendHeatmap: View {
 
     private func weeklyHeatmapData() -> HeatmapData {
         let buckets = AnalyticsTrendSeries.weeklyBuckets(from: points, mode: mode)
-        guard let last = buckets.last?.weekStart else {
+        guard let lastObserved = buckets.last?.weekStart else {
             return HeatmapData(weeks: [], monthLabels: [], width: 0)
         }
+        let last = max(lastObserved, endingAt.map { startOfWeek(containing: $0) } ?? lastObserved)
 
         let bucketByWeek = buckets.reduce(into: [Date: AnalyticsTrendBucket]()) { result, bucket in
             result[bucket.weekStart] = bucket

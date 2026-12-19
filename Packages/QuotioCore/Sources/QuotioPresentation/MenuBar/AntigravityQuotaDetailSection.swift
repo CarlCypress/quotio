@@ -4,11 +4,7 @@ import SwiftUI
 struct AntigravityQuotaDetailSection: View {
     let quota: ProviderQuota
     let email: String
-
-    private let historyLabelWidth: CGFloat = 142
-    private let cellSize: CGFloat = 13
-    private let cellSpacing: CGFloat = 2
-    private let days = AntigravityQuotaHistory.recentDays(endingAt: Date())
+    let tokenUsage: AntigravityTokenUsageReport?
 
     private var models: [QuotaMetric] {
         quota.models.filter(AntigravityQuotaHistory.isSummaryMetric)
@@ -16,6 +12,10 @@ struct AntigravityQuotaDetailSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            AntigravityTokenAnalyticsSection(report: tokenUsage)
+
+            Divider()
+
             HStack(alignment: .firstTextBaseline) {
                 Text("antigravity.detail.title".localized())
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
@@ -26,15 +26,22 @@ struct AntigravityQuotaDetailSection: View {
                     .lineLimit(1)
             }
 
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) {
+            VStack(spacing: 6) {
+                HStack(spacing: 8) {
+                    Color.clear.frame(width: 150, height: 1)
+                    Text("antigravity.detail.remaining".localized())
+                        .frame(width: 126, alignment: .leading)
+                    Text("antigravity.detail.used".localized())
+                        .frame(width: 65, alignment: .trailing)
+                    Text("antigravity.detail.reset".localized())
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
                 ForEach(models) { model in
-                    quotaTile(model)
+                    quotaRow(model)
                 }
             }
-
-            Divider()
-
-            historySection
 
             HStack {
                 Text("antigravity.detail.observed".localized())
@@ -47,31 +54,17 @@ struct AntigravityQuotaDetailSection: View {
         .padding(12)
     }
 
-    private func quotaTile(_ model: QuotaMetric) -> some View {
+    private func quotaRow(_ model: QuotaMetric) -> some View {
         let valid = AntigravityQuotaHistory.validPercentage(model.percentage)
         let remaining = valid ? model.percentage : 0
         let used = 100 - remaining
         let tint: Color = used >= 90 ? .red : used >= 70 ? .orange : .green
 
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(model.displayName)
-                    .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-                Spacer()
-                Text(valid ? String(format: "%.0f%%", remaining) : "—")
-                    .font(.system(size: 15, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(valid ? tint : .secondary)
-            }
-            HStack {
-                Text("antigravity.detail.remaining".localized())
-                Spacer()
-                Text("antigravity.detail.used".localized())
-                Text(valid ? String(format: "%.0f%%", used) : "—")
-            }
-            .font(.system(size: 10))
-            .foregroundStyle(.secondary)
-
+        return HStack(spacing: 8) {
+            Text(model.displayName)
+                .font(.system(size: 11, weight: .medium))
+                .lineLimit(1)
+                .frame(width: 150, alignment: .leading)
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.secondary.opacity(0.14))
@@ -81,107 +74,26 @@ struct AntigravityQuotaDetailSection: View {
                     }
                 }
             }
-            .frame(height: 5)
-
-            HStack(spacing: 4) {
-                Image(systemName: "clock.arrow.circlepath")
-                Text("antigravity.detail.reset".localized())
+            .frame(width: 70, height: 5)
+            Text(valid ? String(format: "%.0f%%", remaining) : "—")
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(valid ? tint : .secondary)
+                .frame(width: 48, alignment: .trailing)
+            Text(valid ? String(format: "%.0f%%", used) : "—")
+                .font(.system(size: 10, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(width: 65, alignment: .trailing)
+            Group {
                 if let reset = resetDate(model.resetTime) {
                     Text(reset, format: .dateTime.month().day().hour().minute())
                 } else {
                     Text("—")
                 }
-                Spacer(minLength: 0)
             }
             .font(.system(size: 10))
             .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .padding(9)
-        .background(Color.secondary.opacity(0.07), in: RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color.secondary.opacity(0.14)))
-    }
-
-    private var historySection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("antigravity.history.title".localized())
-                .font(.system(size: 11, weight: .semibold, design: .rounded))
-
-            Text("antigravity.history.explanation".localized())
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 8) {
-                Color.clear.frame(width: historyLabelWidth, height: 1)
-                HStack {
-                    if let first = days.first { Text(dayLabel(first)) }
-                    Spacer()
-                    if let last = days.last { Text(dayLabel(last)) }
-                }
-                .frame(width: CGFloat(days.count) * cellSize + CGFloat(days.count - 1) * cellSpacing)
-            }
-            .font(.system(size: 9))
-            .foregroundStyle(.secondary)
-
-            ForEach(models) { model in
-                HStack(spacing: 8) {
-                    Text(model.displayName)
-                        .font(.system(size: 10))
-                        .lineLimit(1)
-                        .frame(width: historyLabelWidth, alignment: .leading)
-
-                    HStack(spacing: cellSpacing) {
-                        ForEach(days, id: \.self) { day in
-                            historyCell(for: model, day: day)
-                        }
-                    }
-                }
-            }
-
-            HStack(spacing: 5) {
-                RoundedRectangle(cornerRadius: 2)
-                    .strokeBorder(Color.secondary.opacity(0.35))
-                    .frame(width: cellSize, height: cellSize)
-                Text("antigravity.history.unobserved".localized())
-                Spacer()
-                Text("0%")
-                ForEach([0.0, 25, 50, 75, 100], id: \.self) { value in
-                    RoundedRectangle(cornerRadius: 2).fill(historyColor(value))
-                        .frame(width: cellSize, height: cellSize)
-                }
-                Text("100%")
-            }
-            .font(.system(size: 9))
-            .foregroundStyle(.secondary)
-        }
-    }
-
-    private func historyCell(for model: QuotaMetric, day: Date) -> some View {
-        let peak = quota.antigravityHistory?.peakUsedPercentage(for: model.name, on: day)
-        let label = dayLabel(day) + " · "
-            + (peak.map { String(format: "%.0f%%", $0) } ?? "antigravity.history.unobserved".localized())
-
-        return RoundedRectangle(cornerRadius: 2)
-            .fill(peak.map(historyColor) ?? Color.clear)
-            .overlay {
-                if peak == nil {
-                    RoundedRectangle(cornerRadius: 2).strokeBorder(Color.secondary.opacity(0.35))
-                }
-            }
-            .frame(width: cellSize, height: cellSize)
-            .help(label)
-            .accessibilityLabel(label)
-    }
-
-    private func historyColor(_ percent: Double) -> Color {
-        .blue.opacity(0.12 + 0.88 * percent / 100)
-    }
-
-    private func dayLabel(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.setLocalizedDateFormatFromTemplate("MMM d")
-        return formatter.string(from: date)
     }
 
     private func resetDate(_ value: String) -> Date? {
