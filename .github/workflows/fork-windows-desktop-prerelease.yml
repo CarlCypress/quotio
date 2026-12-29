@@ -9,10 +9,10 @@ on:
 permissions: {}
 concurrency:
   group: fork-windows-desktop-prerelease
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
-  SOURCE_SHA: 4375b9222da5fe5b570d5b4b38d16cf3ca8792be
+  SOURCE_SHA: f46a56458e092c011fe78617ef1ac4c4e4e97862
   DESKTOP_VERSION: '0.1.3'
   RELEASE_TAG: fork-desktop-v0.1.3-windows.1
 
@@ -32,10 +32,10 @@ jobs:
       CARGO_TERM_COLOR: never
       PYTHONUTF8: '1'
     steps:
-      - name: Check out exact merged source
+      - name: Check out exact release candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 4375b9222da5fe5b570d5b4b38d16cf3ca8792be
+          ref: f46a56458e092c011fe78617ef1ac4c4e4e97862
           persist-credentials: false
       - name: Validate source and version
         run: |
@@ -130,10 +130,38 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  checks:
+    name: Verify security-updated Windows source
+    if: github.repository == 'CarlCypress/quotio'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: apps/desktop
+    env:
+      RUSTUP_TOOLCHAIN: '1.101.0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: f46a56458e092c011fe78617ef1ac4c4e4e97862
+          persist-credentials: false
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.101.0 --profile minimal --component clippy
+      - name: Check locked dependency graph
+        run: cargo metadata --locked --format-version 1 --no-deps
+      - name: Lint release source
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Run Windows tests
+        run: cargo test --locked
+
   publish:
     name: Publish unofficial Windows prerelease
     if: github.repository == 'CarlCypress/quotio'
-    needs: build
+    needs: [build, checks]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -164,11 +192,12 @@ jobs:
           cat > RELEASE_NOTES.md <<'NOTES'
           ## Quotio Desktop v0.1.3 — Windows x64 (unofficial fork prerelease)
 
-          A manual-download community build of the merged `master` source, separate from the legacy macOS backport releases. It is not an official Quotio release.
+          A manual-download community build of the merged `master` source with upstream dependency security updates, separate from the legacy macOS backport releases. It is not an official Quotio release.
 
           ### Changes
           - [Fork PR #1](https://github.com/CarlCypress/quotio/pull/1): per-user Inno Setup installer and matching portable archive, Simplified Chinese language option, Windows tray improvements, browser-based Antigravity CLI sign-in, and stacked Codex/Antigravity usage trends (daily, weekly, monthly).
           - [Fork PR #2](https://github.com/CarlCypress/quotio/pull/2): resolve the desktop Clippy error in the iPhone pairing expiry formatter without changing date formatting.
+          - Backport upstream dependency security fixes [a6735cd](https://github.com/nguyenphutrong/quotio/commit/a6735cd17ac3bfc9d2fdbfca6ae80e0d9298a7e3) and [b583d6d](https://github.com/nguyenphutrong/quotio/commit/b583d6d95261fcf83b05ee8f83cb4167cdb07e01) while retaining the Windows features and v0.1.3 version.
           - Both contributions are by [@InYvn](https://github.com/InYvn); upstream Quotio maintainers and contributors retain their original credit and MIT license.
 
           ### Downloads
@@ -178,12 +207,12 @@ jobs:
 
           ### Validation and limitations
           - [Desktop checks on the merged source](https://github.com/CarlCypress/quotio/actions/runs/52520452944) passed on Windows, Linux, and macOS.
-          - This release pipeline builds the exact merged commit with locked dependencies and checks both hashes, the portable/installed executable versions, installer payload equivalence, Start menu shortcut and silent install/uninstall on a clean Windows x64 runner.
+          - The exact release candidate also passes Windows locked tests and Clippy before publication. This release pipeline builds it with locked dependencies and checks both hashes, the portable/installed executable versions, installer payload equivalence, Start menu shortcut and silent install/uninstall on a clean Windows x64 runner.
           - No live Google or Codex account credentials are used in the release pipeline. Runtime account functionality was verified by the original contributor as described in PR #1; this pipeline does not independently exercise live accounts.
           - Windows 11 x64 is recommended. Antigravity requires the separately installed official Google CLI with `usage --json`; this build follows its active account. Antigravity Token trends are device-local, not account-wide.
           - **The installer and executable are unsigned.** Download only from a trusted source and verify the checksum. Do not bypass unexpected security warnings.
           - The upstream automatic update channel and signature verification are unchanged. This fork release is for manual installation only and does not update or replace the older macOS releases.
-          - Source commit: `4375b9222da5fe5b570d5b4b38d16cf3ca8792be`.
+          - Source commit: `f46a56458e092c011fe78617ef1ac4c4e4e97862` (merged master `4375b9222da5fe5b570d5b4b38d16cf3ca8792be` plus upstream lockfile security updates).
           NOTES
           printf '\n[Release build and verification](https://github.com/%s/actions/runs/%s).\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> RELEASE_NOTES.md
           gh release create "$RELEASE_TAG" \
