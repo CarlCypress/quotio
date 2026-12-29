@@ -72,6 +72,10 @@ impl Provider {
     }
 
     pub fn connectable(&self) -> bool {
-        self.browser_sign_in() || self.api_key() || self.scan() || self.local_login().is_some()
+        (cfg!(windows) && self.id == crate::antigravity::PROVIDER_ID)
+            || self.browser_sign_in()
+            || self.api_key()
+            || self.scan()
+            || self.local_login().is_some()
     }
 }

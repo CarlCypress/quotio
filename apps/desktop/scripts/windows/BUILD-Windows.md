@@ -34,6 +34,26 @@ if ($LASTEXITCODE) { throw 'Build failed' }
 
 ## 验证和发布
 
+桌面端的 Antigravity 连接通过官方 CLI 完成授权及查询。Windows 默认安装路径为
+`%LOCALAPPDATA%\agy\bin\agy.exe`。在本地已登录并有权查询该账号额度时，可以在
+`apps/desktop` 目录运行下列可选测试。测试不启动浏览器，也不打印账号或凭据。
+
+~~~powershell
+cargo test --locked --release --target x86_64-pc-windows-msvc --bin quotio-desktop
+cargo test --locked --release --target x86_64-pc-windows-msvc --bin quotio-desktop live_antigravity_quota -- --ignored --nocapture
+cargo test --locked --release --target x86_64-pc-windows-msvc --bin quotio-desktop live_codex_usage -- --ignored --nocapture
+~~~
+
+首次使用可在“账号 → 添加账号 → Antigravity”启动浏览器授权，也可用
+`--connect-antigravity --show-settings` 启用对已登录账号的跟踪。演示、快照模式不会调用官方 CLI。
+
+验证趋势页时，用 `--show-trends` 打开总量，或用 `--show-antigravity-trends` 打开反重力。
+Token 缓存位于本地应用数据目录的 `codex-usage.sqlite3` 和 `antigravity-tokens.sqlite3`。
+重启或重新进入页面时，已有 Codex 历史的同步时间应保持不变。
+Codex 测试需要 Windows 官方商店版 Codex 已通过 ChatGPT 登录，使用 app-server 的
+`account/usage/read`，测试只报告记录条数。反重力的 SQLite 文件位于当前用户的本地应用数据
+目录，名为 `antigravity-history.sqlite3`。打包不包含任何账号用量或历史文件。
+
 1. 运行安装程序，确认开始菜单能打开设置，任务栏托盘可打开额度窗口。可以用下列命令打开示例设置窗口，避免启动真实账户服务。测试结束后从托盘退出。
 
 ~~~powershell

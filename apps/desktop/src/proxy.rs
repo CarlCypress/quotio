@@ -10,6 +10,8 @@ use gpui_kit::{App, Global, SystemNotification, Task};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::{tr, zh};
+
 const RELEASES: &str = "https://api.github.com/repos/router-for-me/CLIProxyAPI/releases";
 /// Installed versions kept on disk, the active one included.
 const KEEP: usize = 3;
@@ -137,7 +139,13 @@ pub fn import_swift_config(source: &Path, destination: &Path) -> Result<u16> {
         .take(LIMIT + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > LIMIT {
-        bail!("Swift proxy configuration is too large");
+        bail!(
+            "{}",
+            tr(
+                "Swift proxy configuration is too large",
+                "Swift 版代理配置文件过大"
+            )
+        );
     }
     let options = serde_saphyr::options! {
         budget: serde_saphyr::budget! {
@@ -149,29 +157,53 @@ pub fn import_swift_config(source: &Path, destination: &Path) -> Result<u16> {
             max_total_replayed_events: 32_768, max_replay_stack_depth: 16,
         },
     };
-    let root: serde_json::Value = serde_saphyr::from_slice_with_options(&bytes, options)
-        .map_err(|_| anyhow!("Swift proxy configuration is invalid"))?;
+    let root: serde_json::Value =
+        serde_saphyr::from_slice_with_options(&bytes, options).map_err(|_| {
+            anyhow!(
+                "{}",
+                tr(
+                    "Swift proxy configuration is invalid",
+                    "Swift 版代理配置无效"
+                )
+            )
+        })?;
     let (server, oauth, access) = match root.get("config-version") {
         None => (&root, &root, &root),
         Some(version) if version.as_u64() == Some(8) => {
             (&root["server"], &root["oauth"], &root["access"])
         }
-        _ => bail!("Unsupported Swift proxy configuration version"),
+        _ => bail!(
+            "{}",
+            tr(
+                "Unsupported Swift proxy configuration version",
+                "不支持此版本的 Swift 代理配置"
+            )
+        ),
     };
     let port = server["port"]
         .as_u64()
         .and_then(|port| u16::try_from(port).ok())
         .filter(|port| *port != 0)
-        .context("Swift proxy port is invalid")?;
+        .context(tr("Swift proxy port is invalid", "Swift 版代理端口无效"))?;
     let auth = oauth["auth-dir"]
         .as_str()
         .filter(|path| Path::new(path).is_absolute() || path.starts_with("~/"))
-        .context("Swift proxy auth directory must be absolute or home-relative")?;
-    let keys = access["api-keys"]
-        .as_array()
-        .context("Swift proxy client API keys are missing")?;
+        .context(tr(
+            "Swift proxy auth directory must be absolute or home-relative",
+            "Swift 版代理的授权目录须为绝对路径或相对于用户主目录的路径",
+        ))?;
+    let keys = access["api-keys"].as_array().context(tr(
+        "Swift proxy client API keys are missing",
+        "缺少 Swift 版代理的客户端 API 密钥",
+    ))?;
     if keys.is_empty() || keys.len() > 512 {
-        bail!("Swift proxy client API keys are invalid");
+        bail!(
+            "{}",
+            tr(
+                "Swift proxy client API keys are invalid",
+                "Swift 版代理的客户端 API 密钥无效"
+            )
+        );
     }
     let mut content = format!(
         "config-version: 8\nserver:\n  host: \"127.0.0.1\"\n  port: {port}\nmanagement:\n  allow-remote: false\n  secret-key: \"\"\naccess:\n  api-keys:\n"
@@ -180,16 +212,20 @@ pub fn import_swift_config(source: &Path, destination: &Path) -> Result<u16> {
         let key = key
             .as_str()
             .filter(|key| !key.is_empty() && key.len() <= 8192)
-            .context("Swift proxy client API key is invalid")?;
+            .context(tr(
+                "Swift proxy client API key is invalid",
+                "Swift 版代理的客户端 API 密钥无效",
+            ))?;
         content.push_str(&format!("    - {}\n", serde_json::to_string(key)?));
     }
     content.push_str(&format!(
         "oauth:\n  auth-dir: {}\n",
         serde_json::to_string(auth)?
     ));
-    let dir = destination
-        .parent()
-        .context("Proxy configuration has no parent directory")?;
+    let dir = destination.parent().context(tr(
+        "Proxy configuration has no parent directory",
+        "找不到代理配置的上级目录",
+    ))?;
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -324,7 +360,7 @@ fn exited(cx: &mut App) {
     proxy.child = None;
     let _ = std::fs::remove_file(proxy.dir.join(PID_FILE));
     let status = if std::mem::take(&mut proxy.hung) {
-        "it stopped responding".to_owned()
+        tr("it stopped responding", "程序无响应").to_owned()
     } else {
         status.to_string()
     };
@@ -334,10 +370,17 @@ fn exited(cx: &mut App) {
     proxy.crashes += 1;
     if proxy.crashes <= 3 {
         let delay = Duration::from_secs(1 << proxy.crashes);
-        proxy.error = Some(format!(
-            "CLIProxyAPI stopped ({status}); restarting in {} s…",
-            delay.as_secs()
-        ));
+        proxy.error = Some(if zh() {
+            format!(
+                "CLIProxyAPI 已停止运行（{status}），将在 {} 秒后重启…",
+                delay.as_secs()
+            )
+        } else {
+            format!(
+                "CLIProxyAPI stopped ({status}); restarting in {} s…",
+                delay.as_secs()
+            )
+        });
         let task = cx.spawn(async move |cx| {
             cx.background_executor().timer(delay).await;
             cx.update(launch);
@@ -345,14 +388,17 @@ fn exited(cx: &mut App) {
         cx.global_mut::<Proxy>().restarting = Some(task);
     } else {
         let port = crate::prefs::get(cx).proxy.port;
-        let message =
-            format!("CLIProxyAPI keeps stopping ({status}). Check that port {port} is free.");
+        let message = if zh() {
+            format!("CLIProxyAPI 反复停止运行（{status}）。请确认端口 {port} 未被占用。")
+        } else {
+            format!("CLIProxyAPI keeps stopping ({status}). Check that port {port} is free.")
+        };
         cx.global_mut::<Proxy>().error = Some(message.clone());
         let alerts = &crate::prefs::get(cx).notifications;
         if alerts.enabled && alerts.proxy_stopped {
             cx.show_system_notification(SystemNotification {
                 tag: "proxy-crashed".into(),
-                title: "CLIProxyAPI stopped".into(),
+                title: tr("CLIProxyAPI stopped", "CLIProxyAPI 已停止运行").into(),
                 body: message.into(),
                 actions: Vec::new(),
             });
@@ -436,9 +482,11 @@ pub fn activate(version: String, cx: &mut App) {
 
 pub fn delete(version: &str, cx: &mut App) {
     let result = if crate::prefs::get(cx).proxy.version.as_deref() == Some(version) {
-        Err(anyhow!(
-            "Activate another version before deleting {version}."
-        ))
+        Err(if zh() {
+            anyhow!("删除 {version} 前，请先启用其他版本。")
+        } else {
+            anyhow!("Activate another version before deleting {version}.")
+        })
     } else {
         std::fs::remove_dir_all(get(cx).dir.join(format!("v{version}"))).map_err(Into::into)
     };
@@ -452,7 +500,11 @@ pub fn install(release: Release, cx: &mut App) {
     if proxy.busy.is_some() {
         return;
     }
-    proxy.busy = Some(format!("Downloading {}…", release.version));
+    proxy.busy = Some(if zh() {
+        format!("正在下载 {}…", release.version)
+    } else {
+        format!("Downloading {}…", release.version)
+    });
     proxy.error = None;
     let task = proxy.runtime.spawn(download(
         proxy.http.clone(),
@@ -492,47 +544,72 @@ pub fn install(release: Release, cx: &mut App) {
 
 /// Look for a release newer than the active version.
 pub fn check(cx: &mut App) {
-    fetch(cx, "Checking for updates…", "/latest", |releases, cx| {
-        let active = crate::prefs::get(cx).proxy.version.clone();
-        let active = active.and_then(|v| Version::parse(&v).ok());
-        let latest = releases.into_iter().next();
-        let upgrade = latest.filter(|latest| active.is_none_or(|active| latest.version > active));
-        let alerts = &crate::prefs::get(cx).notifications;
-        if let Some(release) = &upgrade
-            && alerts.enabled
-            && alerts.proxy_update
-        {
-            cx.show_system_notification(SystemNotification {
-                tag: format!("proxy-update:{}", release.version).into(),
-                title: format!("CLIProxyAPI {} is available", release.version).into(),
-                body: "Install it from Settings › CLIProxyAPI.".into(),
-                actions: Vec::new(),
-            });
-        }
-        cx.global_mut::<Proxy>().upgrade = upgrade;
-    });
+    fetch(
+        cx,
+        tr("Checking for updates…", "正在检查更新…"),
+        "/latest",
+        |releases, cx| {
+            let active = crate::prefs::get(cx).proxy.version.clone();
+            let active = active.and_then(|v| Version::parse(&v).ok());
+            let latest = releases.into_iter().next();
+            let upgrade =
+                latest.filter(|latest| active.is_none_or(|active| latest.version > active));
+            let alerts = &crate::prefs::get(cx).notifications;
+            if let Some(release) = &upgrade
+                && alerts.enabled
+                && alerts.proxy_update
+            {
+                cx.show_system_notification(SystemNotification {
+                    tag: format!("proxy-update:{}", release.version).into(),
+                    title: (if zh() {
+                        format!("CLIProxyAPI {} 已发布", release.version)
+                    } else {
+                        format!("CLIProxyAPI {} is available", release.version)
+                    })
+                    .into(),
+                    body: tr(
+                        "Install it from Settings › CLIProxyAPI.",
+                        "请在「设置 › CLIProxyAPI」中安装。",
+                    )
+                    .into(),
+                    actions: Vec::new(),
+                });
+            }
+            cx.global_mut::<Proxy>().upgrade = upgrade;
+        },
+    );
 }
 
 /// Install and start the newest release, for the first install.
 pub fn install_latest(cx: &mut App) {
     fetch(
         cx,
-        "Finding the latest release…",
+        tr("Finding the latest release…", "正在查找最新版本…"),
         "/latest",
         |releases, cx| match releases.into_iter().next() {
             Some(release) => install(release, cx),
             None => {
-                cx.global_mut::<Proxy>().error =
-                    Some("The latest release has no build for this platform.".into())
+                cx.global_mut::<Proxy>().error = Some(
+                    tr(
+                        "The latest release has no build for this platform.",
+                        "最新版本不支持当前平台。",
+                    )
+                    .into(),
+                )
             }
         },
     );
 }
 
 pub fn load_releases(cx: &mut App) {
-    fetch(cx, "Loading releases…", "?per_page=10", |releases, cx| {
-        cx.global_mut::<Proxy>().releases = Some(releases);
-    });
+    fetch(
+        cx,
+        tr("Loading releases…", "正在加载版本列表…"),
+        "?per_page=10",
+        |releases, cx| {
+            cx.global_mut::<Proxy>().releases = Some(releases);
+        },
+    );
 }
 
 fn fetch(
@@ -575,8 +652,11 @@ fn fetch(
             match result {
                 Ok(releases) => done(releases, cx),
                 Err(error) => {
-                    cx.global_mut::<Proxy>().error =
-                        Some(format!("Couldn’t reach GitHub: {error:#}"))
+                    cx.global_mut::<Proxy>().error = Some(if zh() {
+                        format!("无法连接到 GitHub（{error:#}）")
+                    } else {
+                        format!("Couldn’t reach GitHub: {error:#}")
+                    })
                 }
             }
             cx.refresh_windows();
@@ -655,7 +735,13 @@ async fn download(http: reqwest::Client, release: Release, dir: PathBuf) -> Resu
     let digest = ring::digest::digest(&ring::digest::SHA256, &archive);
     let hex: String = digest.as_ref().iter().map(|b| format!("{b:02x}")).collect();
     if hex != release.sha256 {
-        bail!("The download’s checksum does not match; nothing was installed.");
+        bail!(
+            "{}",
+            tr(
+                "The download’s checksum does not match; nothing was installed.",
+                "下载文件的校验值不匹配，已取消安装。"
+            )
+        );
     }
     tokio::task::spawn_blocking(move || unpack(&archive, &release, &dir)).await?
 }
@@ -684,9 +770,12 @@ fn unpack(archive: &[u8], release: &Release, dir: &Path) -> Result<()> {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
-            .context("Couldn’t run tar")?;
+            .context(tr("Couldn’t run tar", "无法运行 tar 解压工具"))?;
         let binary = temp.join(BINARY);
         if !status.success() || !std::fs::symlink_metadata(&binary)?.is_file() {
+            if zh() {
+                bail!("{} 中缺少 {BINARY}", release.asset);
+            }
             bail!("{} has no {BINARY}", release.asset);
         }
         #[cfg(unix)]
@@ -707,7 +796,7 @@ fn spawn(proxy: &Proxy, prefs: &Prefs) -> Result<Child> {
     let version = prefs
         .version
         .as_deref()
-        .context("Install CLIProxyAPI first.")?;
+        .context(tr("Install CLIProxyAPI first.", "请先安装 CLIProxyAPI。"))?;
     let binary = proxy.dir.join(format!("v{version}")).join(BINARY);
     let config = write_config(&proxy.dir, prefs.port, &proxy.key)?;
     let pid_file = proxy.dir.join(PID_FILE);
@@ -717,7 +806,13 @@ fn spawn(proxy: &Proxy, prefs: &Prefs) -> Result<Child> {
         .arg(&config)
         .current_dir(&proxy.dir)
         .spawn()
-        .with_context(|| format!("Couldn’t start {}", binary.display()))?;
+        .with_context(|| {
+            if zh() {
+                format!("无法启动 {}", binary.display())
+            } else {
+                format!("Couldn’t start {}", binary.display())
+            }
+        })?;
     std::fs::write(&pid_file, child.id().to_string())?;
     Ok(child)
 }

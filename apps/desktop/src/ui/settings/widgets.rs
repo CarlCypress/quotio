@@ -1,6 +1,7 @@
 //! Building blocks shared by the settings pages, from the Wonder "Page - Quotio
 //! Settings …" artboards: a page header, sections with an intro column, rows,
 //! toggles, segmented controls and selects.
+use crate::i18n::tr;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -15,20 +16,20 @@ use crate::theme::Palette;
 /// How copy names the machine: "this Mac", "this PC" or "this computer".
 pub fn this_computer() -> &'static str {
     if cfg!(target_os = "macos") {
-        "this Mac"
+        tr("this Mac", "这台 Mac")
     } else if cfg!(windows) {
-        "this PC"
+        tr("this PC", "本机")
     } else {
-        "this computer"
+        tr("this computer", "本机")
     }
 }
 
 /// Where Quotio's icon lives: the macOS menu bar or the Windows/Linux tray.
 pub fn tray_name() -> &'static str {
     if cfg!(target_os = "macos") {
-        "menu bar"
+        tr("menu bar", "菜单栏")
     } else {
-        "tray"
+        tr("tray", "托盘")
     }
 }
 

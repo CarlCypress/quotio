@@ -1,6 +1,7 @@
 //! Notifications page, from the Wonder artboard "Page - Quotio Settings
 //! Notifications". GPUI can't read whether the OS blocks notifications, so the
 //! design's "blocking" banner is left out.
+use crate::i18n::{tr, tr_format};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::Button;
@@ -32,7 +33,7 @@ impl SettingsWindow {
             .text_size(px(14.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(p.text_strong)
-            .child("Notifications on")
+            .child(tr("Notifications on", "开启通知"))
             .child(toggle("notifications-on", on, true, &p, |on, _, cx| {
                 let on = *on;
                 edit(cx, |n| n.enabled = on);
@@ -40,8 +41,11 @@ impl SettingsWindow {
 
         let quota_low = alert_row(
             (IconName::BatteryLow, p.error, p.error_alpha),
-            "Quota running low",
-            Some("When any limit drops below the threshold."),
+            tr("Quota running low", "额度即将用完"),
+            Some(tr(
+                "When any limit drops below the threshold.",
+                "任意一项额度低于阈值时提醒。",
+            )),
             div()
                 .flex()
                 .items_center()
@@ -66,8 +70,11 @@ impl SettingsWindow {
         );
         let cooling = alert_row(
             (IconName::Timer, p.away, p.away.opacity(0.14)),
-            "Account cooling down",
-            Some("When an account hits its limit and waits for a reset."),
+            tr("Account cooling down", "账号冷却中"),
+            Some(tr(
+                "When an account hits its limit and waits for a reset.",
+                "账号达到额度上限、等待重置时提醒。",
+            )),
             toggle(
                 "cooling-down",
                 settings.cooling_down,
@@ -84,8 +91,11 @@ impl SettingsWindow {
         let neutral = (IconName::Server, p.text_sub, p.bg_weak);
         let proxy_stopped = alert_row(
             neutral,
-            "CLIProxyAPI stopped",
-            Some("Only if you run the local proxy."),
+            tr("CLIProxyAPI stopped", "CLIProxyAPI 已停止"),
+            Some(tr(
+                "Only if you run the local proxy.",
+                "仅在运行本地代理时生效。",
+            )),
             toggle(
                 "proxy-stopped",
                 settings.proxy_stopped,
@@ -101,7 +111,7 @@ impl SettingsWindow {
         );
         let proxy_update = alert_row(
             (IconName::CloudDownload, neutral.1, neutral.2),
-            "CLIProxyAPI update available",
+            tr("CLIProxyAPI update available", "CLIProxyAPI 有可用更新"),
             None,
             toggle(
                 "proxy-update",
@@ -118,14 +128,20 @@ impl SettingsWindow {
         );
 
         page_with(
-            "Notifications",
-            "Hear about low quota before you run out, not after.",
+            tr("Notifications", "通知"),
+            tr(
+                "Hear about low quota before you run out, not after.",
+                "在额度耗尽前接收余量提醒。",
+            ),
             master,
             &p,
         )
         .child(section(
-            "Alerts",
-            "Choose what Quotio tells you about.",
+            tr("Alerts", "提醒"),
+            tr(
+                "Choose what Quotio tells you about.",
+                "选择要接收的通知类型。",
+            ),
             rows(
                 [quota_low, cooling].into_iter().chain(
                     (!cfg!(feature = "preview"))
@@ -139,8 +155,11 @@ impl SettingsWindow {
         ))
         .child(
             section(
-                "What you’ll see",
-                "Notifications name the account and when it resets.",
+                tr("What you’ll see", "通知预览"),
+                tr(
+                    "Notifications name the account and when it resets.",
+                    "通知中会显示账号名称和额度重置时间。",
+                ),
                 example(&p),
                 &p,
             )
@@ -172,7 +191,7 @@ fn threshold_select(threshold: u8, enabled: bool, p: &Palette) -> impl IntoEleme
                 .items_center()
                 .gap(px(6.))
                 .text_size(px(14.))
-                .child(div().text_color(p.text_soft).child("Below"))
+                .child(div().text_color(p.text_soft).child(tr("Below", "低于")))
                 .child(
                     div()
                         .font_weight(FontWeight::MEDIUM)
@@ -184,7 +203,7 @@ fn threshold_select(threshold: u8, enabled: bool, p: &Palette) -> impl IntoEleme
         .dropdown_menu(move |menu: PopupMenu, _, _| {
             THRESHOLDS.iter().fold(menu.min_w(px(140.)), |menu, &t| {
                 menu.item(
-                    PopupMenuItem::new(format!("Below {t}%"))
+                    PopupMenuItem::new(tr_format!("Below {t}%", "低于 {t}%"))
                         .checked(t == threshold)
                         .on_click(move |_: &ClickEvent, _, cx| edit(cx, |n| n.threshold = t)),
                 )
@@ -284,13 +303,16 @@ fn example(p: &Palette) -> impl IntoElement {
                                         .text_size(px(13.))
                                         .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(p.text_strong)
-                                        .child("Codex weekly quota at 18%"),
+                                        .child(tr(
+                                            "Codex weekly quota at 18%",
+                                            "Codex 每周额度还剩 18%",
+                                        )),
                                 )
                                 .child(
                                     div()
                                         .text_size(px(11.))
                                         .text_color(p.text_soft)
-                                        .child("now"),
+                                        .child(tr("now", "刚刚")),
                                 ),
                         )
                         .child(
@@ -298,7 +320,10 @@ fn example(p: &Palette) -> impl IntoElement {
                                 .text_size(px(13.))
                                 .line_height(relative(1.4))
                                 .text_color(p.text_sub)
-                                .child("you@example.com · resets Thu 14:20"),
+                                .child(tr(
+                                    "you@example.com · resets Thu 14:20",
+                                    "you@example.com · 周四 14:20 重置",
+                                )),
                         ),
                 ),
         )

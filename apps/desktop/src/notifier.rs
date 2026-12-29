@@ -1,5 +1,6 @@
 //! Desktop notifications for low and exhausted quota, as on macOS: each one fires
 //! once when an account crosses the line and again only after it recovers.
+use crate::i18n::tr_format;
 use std::collections::HashSet;
 
 use gpui_kit::{App, Global, SystemNotification};
@@ -35,7 +36,13 @@ pub fn check(overview: &Overview, cx: &mut App) {
                 if sent.insert(cooling.clone()) {
                     pending.push(SystemNotification {
                         tag: cooling.into(),
-                        title: format!("{} {} limit reached", group.name, label(metric)).into(),
+                        title: tr_format!(
+                            "{} {} limit reached",
+                            "{} 的{}额度已用完",
+                            group.name,
+                            label(metric)
+                        )
+                        .into(),
                         body: body(account, metric, hide).into(),
                         actions: Vec::new(),
                     });
@@ -49,8 +56,13 @@ pub fn check(overview: &Overview, cx: &mut App) {
                 if settings.quota_low && !covered && sent.insert(low.clone()) {
                     pending.push(SystemNotification {
                         tag: low.into(),
-                        title: format!("{} {} quota at {left:.0}%", group.name, label(metric))
-                            .into(),
+                        title: tr_format!(
+                            "{} {} quota at {left:.0}%",
+                            "{} 的{}额度还剩 {left:.0}%",
+                            group.name,
+                            label(metric)
+                        )
+                        .into(),
                         body: body(account, metric, hide).into(),
                         actions: Vec::new(),
                     });
@@ -86,6 +98,7 @@ fn body(account: &AccountView, metric: &MetricView, hide: bool) -> String {
         account.name.clone()
     };
     match metric.reset_sentence() {
+        Some(reset) if crate::i18n::zh() => format!("{name} · {reset}"),
         Some(reset) => format!("{name} · r{}", &reset[1..]),
         None => name,
     }

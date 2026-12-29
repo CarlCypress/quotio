@@ -10,8 +10,11 @@ mod iphone;
 mod menu_bar;
 mod notifications;
 mod privacy;
+mod trends;
+pub use trends::Source;
 mod widgets;
 
+use crate::i18n::{tr, tr_format};
 use std::collections::HashSet;
 
 use futures::FutureExt as _;
@@ -38,6 +41,7 @@ use crate::theme::{FONT_FAMILY, Palette, palette};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Accounts,
+    Trends(Source),
     IphoneSharing,
     CliProxyApi,
     General,
@@ -50,26 +54,28 @@ pub enum Page {
 impl Page {
     fn title(self) -> &'static str {
         match self {
-            Page::Accounts => "Accounts",
-            Page::IphoneSharing => "iPhone Sharing",
+            Page::Accounts => tr("Accounts", "账号"),
+            Page::Trends(_) => tr("Usage trends", "用量趋势"),
+            Page::IphoneSharing => tr("iPhone Sharing", "iPhone 共享"),
             Page::CliProxyApi => "CLIProxyAPI",
-            Page::General => "General",
+            Page::General => tr("General", "通用"),
             Page::MenuBar => {
                 if cfg!(target_os = "macos") {
-                    "Menu Bar"
+                    tr("Menu Bar", "菜单栏")
                 } else {
-                    "Tray"
+                    tr("Tray", "托盘")
                 }
             }
-            Page::Notifications => "Notifications",
-            Page::Privacy => "Privacy",
-            Page::About => "About & Updates",
+            Page::Notifications => tr("Notifications", "通知"),
+            Page::Privacy => tr("Privacy", "隐私"),
+            Page::About => tr("About & Updates", "关于与更新"),
         }
     }
 
     fn icon(self) -> IconName {
         match self {
             Page::Accounts => IconName::Users,
+            Page::Trends(_) => IconName::ChartLine,
             Page::IphoneSharing => IconName::Smartphone,
             Page::CliProxyApi => IconName::Globe,
             Page::General => IconName::Settings,
@@ -84,6 +90,7 @@ impl Page {
     fn active_icon(self) -> &'static str {
         match self {
             Page::Accounts => "nav/accounts.svg",
+            Page::Trends(_) => "nav/trends.svg",
             Page::IphoneSharing => "nav/iphone.svg",
             Page::CliProxyApi => "nav/cli-proxy.svg",
             Page::General => "nav/general.svg",
@@ -98,6 +105,7 @@ impl Page {
 pub struct SettingsWindow {
     store: Entity<QuotaStore>,
     page: Page,
+    trends: trends::State,
     search: Entity<InputState>,
     /// Accounts with a change in flight; their rows are dimmed.
     busy: HashSet<String>,
@@ -143,9 +151,15 @@ impl SettingsWindow {
             }
         })
         .detach();
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search accounts"));
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(tr("Search accounts", "搜索账号")));
         let mut subscriptions = vec![
-            cx.observe(&store, |_, _, cx| cx.notify()),
+            cx.observe(&store, |this, _, cx| {
+                if matches!(this.page, Page::Trends(_)) {
+                    this.update_google_chart(cx);
+                }
+                cx.notify();
+            }),
             cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
@@ -177,6 +191,7 @@ impl SettingsWindow {
         let mut this = Self {
             store,
             page: Page::Accounts,
+            trends: Default::default(),
             search,
             busy: HashSet::new(),
             dialog_events: None,
@@ -211,8 +226,13 @@ impl SettingsWindow {
         };
         if self.page != page {
             self.page = page;
+            if let Page::Trends(tab) = page {
+                self.start_trends(tab, cx);
+            }
             // Pick up changes made in the config file or another client.
-            self.load_host_settings(cx);
+            if !matches!(page, Page::Trends(_)) || self.host_settings.is_none() {
+                self.load_host_settings(cx);
+            }
             if page == Page::IphoneSharing {
                 self.load_sharing(cx);
             }
@@ -276,7 +296,10 @@ impl SettingsWindow {
                 }
                 Err(error) => {
                     window.push_notification(
-                        Notification::error(format!("Couldn’t save the setting: {error:#}.")),
+                        Notification::error(tr_format!(
+                            "Couldn’t save the setting: {error:#}.",
+                            "无法保存设置（{error:#}）。"
+                        )),
                         cx,
                     );
                     this.load_host_settings(cx);
@@ -289,7 +312,8 @@ impl SettingsWindow {
     fn sidebar(&self, attention: usize, cx: &mut Context<Self>) -> impl IntoElement {
         let p = palette(cx).clone();
         let nav = |page: Page, badge: Option<usize>, cx: &mut Context<Self>| {
-            let active = self.page == page;
+            let active = self.page == page
+                || matches!((self.page, page), (Page::Trends(_), Page::Trends(_)));
             div()
                 .id(page.title())
                 .flex()
@@ -372,6 +396,9 @@ impl SettingsWindow {
                     .flex_col()
                     .gap(px(4.))
                     .child(nav(Page::Accounts, Some(attention), cx))
+                    .when(cfg!(windows), |s| {
+                        s.child(nav(Page::Trends(Source::Total), None, cx))
+                    })
                     .when(!cfg!(feature = "preview"), |s| {
                         s.child(nav(Page::IphoneSharing, None, cx)).child(nav(
                             Page::CliProxyApi,
@@ -394,7 +421,7 @@ impl SettingsWindow {
                             .text_size(px(12.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(p.text_soft)
-                            .child("Application"),
+                            .child(tr("Application", "应用")),
                     )
                     .child(nav(Page::General, None, cx))
                     .child(nav(Page::MenuBar, None, cx))
@@ -413,6 +440,7 @@ impl Render for SettingsWindow {
         let attention = overview.as_ref().map_or(0, |o| o.attention().count());
         let page = match self.page {
             Page::Accounts => self.accounts_page(overview.as_ref(), cx),
+            Page::Trends(tab) => self.trends_page(tab, cx),
             Page::General => self.general_page(cx),
             Page::IphoneSharing => self.iphone_page(cx),
             Page::About => self.about_page(cx),

@@ -1,6 +1,7 @@
 //! Menu Bar page, from the Sheet frame "Page - Quotio Settings Menu Bar". Trays on
 //! Windows and Linux show only an icon, so there the page is called Tray and the rows
 //! about text next to the icon, stacking, item count and the preview are left out.
+use crate::i18n::{tr, tr_format};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
@@ -29,13 +30,19 @@ impl SettingsWindow {
         let menu_bar = &prefs.menu_bar;
 
         let color = row(
-            "Color",
-            (!MAC).then(|| "The ring shows the lowest quota left across your accounts.".into()),
+            tr("Color", "颜色"),
+            (!MAC).then(|| {
+                tr(
+                    "The ring shows the lowest quota left across your accounts.",
+                    "圆环显示所有账号中的最低剩余额度。",
+                )
+                .into()
+            }),
             segmented(
                 "tray-color",
                 &[
-                    (TrayIcon::Colored, "Colored"),
-                    (TrayIcon::Monochrome, "Monochrome"),
+                    (TrayIcon::Colored, tr("Colored", "彩色")),
+                    (TrayIcon::Monochrome, tr("Monochrome", "单色")),
                 ],
                 &prefs.tray_icon,
                 &p,
@@ -50,7 +57,7 @@ impl SettingsWindow {
 
         let tray = if MAC {
             let mut items = vec![row(
-                "Show menu bar icon",
+                tr("Show menu bar icon", "显示菜单栏图标"),
                 None,
                 toggle(
                     "show-icon",
@@ -73,8 +80,14 @@ impl SettingsWindow {
             )];
             if menu_bar.show_icon {
                 items.push(row(
-                    "Show quota next to the icon",
-                    Some("Pinned accounts show their percentage in the menu bar.".into()),
+                    tr("Show quota next to the icon", "在图标旁显示额度"),
+                    Some(
+                        tr(
+                            "Pinned accounts show their percentage in the menu bar.",
+                            "置顶账号的额度百分比会显示在菜单栏中。",
+                        )
+                        .into(),
+                    ),
                     toggle(
                         "show-quota",
                         menu_bar.show_quota,
@@ -91,8 +104,14 @@ impl SettingsWindow {
             }
             if menu_bar.show_icon && menu_bar.show_quota {
                 let stack = row(
-                    "Stack paired metrics",
-                    Some("Session and weekly share one compact item.".into()),
+                    tr("Stack paired metrics", "叠放成对的指标"),
+                    Some(
+                        tr(
+                            "Session and weekly share one compact item.",
+                            "会话额度和每周额度显示在同一项中。",
+                        )
+                        .into(),
+                    ),
                     toggle(
                         "stack-paired",
                         menu_bar.stack_paired,
@@ -107,8 +126,8 @@ impl SettingsWindow {
                     &p,
                 );
                 let count = row(
-                    "Accounts in menu bar",
-                    Some("Up to 10.".into()),
+                    tr("Accounts in menu bar", "菜单栏账号数"),
+                    Some(tr("Up to 10.", "最多 10 个。").into()),
                     self.stepper(menu_bar.max_items.clamp(1, 10), &p, cx),
                     &p,
                 );
@@ -118,15 +137,21 @@ impl SettingsWindow {
                 );
             }
             section(
-                "Menu bar",
-                "If the icon is hidden, Quotio stays in the Dock.",
+                tr("Menu bar", "菜单栏"),
+                tr(
+                    "If the icon is hidden, Quotio stays in the Dock.",
+                    "隐藏图标后，Quotio 仍会显示在程序坞中。",
+                ),
                 rows(items, &p),
                 &p,
             )
         } else {
             section(
-                "Tray icon",
-                "Click the icon to open quota; right-click for more.",
+                tr("Tray icon", "托盘图标"),
+                tr(
+                    "Click the icon to open quota; right-click for more.",
+                    "点击图标查看额度，右键点击查看更多选项。",
+                ),
                 rows([color], &p),
                 &p,
             )
@@ -137,7 +162,7 @@ impl SettingsWindow {
             .as_ref()
             .and_then(|s| s["quota_history_enabled"].as_bool());
         let record = row_with(
-            "Record quota history",
+            tr("Record quota history", "记录额度历史"),
             Some(recording_status(recording, &p)),
             toggle(
                 "record-history",
@@ -152,8 +177,14 @@ impl SettingsWindow {
         );
 
         let clear = row(
-            "Clear all history",
-            Some("Accounts, sign-ins and current quota are kept.".into()),
+            tr("Clear all history", "清除全部历史记录"),
+            Some(
+                tr(
+                    "Accounts, sign-ins and current quota are kept.",
+                    "账号、登录信息和当前额度将保留。",
+                )
+                .into(),
+            ),
             div()
                 .id("clear-history")
                 .h(px(36.))
@@ -173,7 +204,7 @@ impl SettingsWindow {
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(p.error)
                 .child(icon(IconName::Trash, 15., p.error))
-                .child("Clear…")
+                .child(tr("Clear…", "清除…"))
                 .on_click(
                     cx.listener(|this, _, window, cx| this.confirm_clear_history(window, cx)),
                 ),
@@ -190,13 +221,13 @@ impl SettingsWindow {
                     .text_size(px(14.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(p.text_strong)
-                    .child("Show percentages as"),
+                    .child(tr("Show percentages as", "百分比显示")),
             )
             .child(segmented(
                 "quota-display",
                 &[
-                    (QuotaDisplay::Remaining, "Remaining"),
-                    (QuotaDisplay::Used, "Used"),
+                    (QuotaDisplay::Remaining, tr("Remaining", "剩余")),
+                    (QuotaDisplay::Used, tr("Used", "已用")),
                 ],
                 &prefs.quota_display,
                 &p,
@@ -208,13 +239,16 @@ impl SettingsWindow {
             ));
 
         let total = row(
-            "Total usage",
+            tr("Total usage", "总用量"),
             None,
             segmented(
                 "total-usage",
                 &[
-                    (TotalUsage::SessionOnly, "Session only"),
-                    (TotalUsage::Combined, "Session + extra"),
+                    (TotalUsage::SessionOnly, tr("Session only", "仅会话额度")),
+                    (
+                        TotalUsage::Combined,
+                        tr("Session + extra", "会话和额外额度"),
+                    ),
                 ],
                 &prefs.total_usage,
                 &p,
@@ -227,13 +261,13 @@ impl SettingsWindow {
             &p,
         );
         let per_model = row(
-            "Per-model limits",
+            tr("Per-model limits", "各模型限额"),
             None,
             segmented(
                 "model-aggregation",
                 &[
-                    (ModelAggregation::Lowest, "Lowest"),
-                    (ModelAggregation::Average, "Average"),
+                    (ModelAggregation::Lowest, tr("Lowest", "最低值")),
+                    (ModelAggregation::Average, tr("Average", "平均值")),
                 ],
                 &prefs.model_aggregation,
                 &p,
@@ -252,17 +286,16 @@ impl SettingsWindow {
         page(
             Page::MenuBar.title(),
             if MAC {
-                "What sits in the menu bar, and how quota is shown everywhere in Quotio."
+                tr("What sits in the menu bar, and how quota is shown everywhere in Quotio.", "设置菜单栏内容和 Quotio 的额度显示方式。")
             } else {
-                "How the tray icon looks, and how quota is shown everywhere in Quotio."
+                tr("How the tray icon looks, and how quota is shown everywhere in Quotio.", "设置托盘图标样式和 Quotio 的额度显示方式。")
             },
             &p,
         )
         .child(tray)
         .child(section(
-            "Quota history",
-            format!(
-                "Recorded on {} while Quotio runs. Recording doesn’t change how often quota refreshes.",
+            tr("Quota history", "额度历史"),
+            tr_format!("Recorded on {} while Quotio runs. Recording doesn’t change how often quota refreshes.", "Quotio 运行期间，记录保存在{}上。记录历史不会改变额度刷新频率。",
                 this_computer()
             ),
             rows([record, clear], &p),
@@ -270,11 +303,11 @@ impl SettingsWindow {
         ))
         .children(preview)
         .child(section(
-            "Quota display",
+            tr("Quota display", "额度显示"),
             if MAC {
-                "Applies to the menu, the Accounts page and notifications."
+                tr("Applies to the menu, the Accounts page and notifications.", "应用于菜单、账号页和通知。")
             } else {
-                "Applies to the tray, its popup and the Accounts page."
+                tr("Applies to the tray, its popup and the Accounts page.", "应用于托盘、托盘弹窗和账号页。")
             },
             div()
                 .flex()
@@ -286,8 +319,8 @@ impl SettingsWindow {
         ))
         .child(
             section(
-                "Usage calculation",
-                "How an account’s overall number is worked out when it has several limits.",
+                tr("Usage calculation", "用量计算"),
+                tr("How an account’s overall number is worked out when it has several limits.", "当账号包含多个额度上限时，设置总用量的计算方式。"),
                 rows([total, per_model], &p),
                 &p,
             )
@@ -389,11 +422,10 @@ impl SettingsWindow {
             let (this, pinned) = (this.clone(), pinned.clone());
             dialog
                 .w(px(420.))
-                .title("Show fewer accounts?")
+                .title(tr("Show fewer accounts?", "减少显示的账号数量？"))
                 .child(
                     note(
-                        format!(
-                            "{count} accounts are pinned to the menu bar. Lowering the limit to {max} removes the rest from it."
+                        tr_format!("{count} accounts are pinned to the menu bar. Lowering the limit to {max} removes the rest from it.", "菜单栏已置顶 {count} 个账号。上限调至 {max} 后，超出的账号将取消置顶。"
                         ),
                         p.text_sub,
                     )
@@ -402,11 +434,11 @@ impl SettingsWindow {
                 .footer(
                     dialog_footer()
                         .child(
-                            button("cancel", "Cancel", ButtonKind::Secondary, &p)
+                            button("cancel", tr("Cancel", "取消"), ButtonKind::Secondary, &p)
                                 .on_click(|_, window, cx| window.close_dialog(cx)),
                         )
                         .child(
-                            button("lower", "Show fewer", ButtonKind::Danger, &p).on_click(
+                            button("lower", tr("Show fewer", "减少数量"), ButtonKind::Danger, &p).on_click(
                                 move |_, window, cx| {
                                     window.close_dialog(cx);
                                     prefs::update(cx, |prefs| {
@@ -482,11 +514,16 @@ impl SettingsWindow {
             })
             .unwrap_or_default();
         let count = items.len();
-        let caption = format!(
-            "Preview · {count} pinned account{}, {}. Pin accounts from the Accounts page.",
-            if count == 1 { "" } else { "s" },
-            if colored { "colored" } else { "monochrome" },
-        );
+        let caption = if crate::i18n::zh() {
+            let color = if colored { "彩色" } else { "单色" };
+            format!("预览 · 已置顶 {count} 个账号，{color}。可在账号页置顶账号。")
+        } else {
+            format!(
+                "Preview · {count} pinned account{}, {}. Pin accounts from the Accounts page.",
+                if count == 1 { "" } else { "s" },
+                if colored { "colored" } else { "monochrome" },
+            )
+        };
         div()
             .flex()
             .flex_col()
@@ -518,7 +555,7 @@ impl SettingsWindow {
                             .children(items)
                             .child(icon(IconName::Wifi, 15., ink))
                             .child(icon(IconName::BatteryFull, 17., ink))
-                            .child("Sat 21:26"),
+                            .child(tr("Sat 21:26", "周六 21:26")),
                     ),
             )
             .child(
@@ -646,28 +683,33 @@ impl SettingsWindow {
                 div()
                     .flex()
                     .gap(px(12.))
-                    .child(option(QuotaStyle::Compact, "Compact", "One line per account", compact))
-                    .child(option(QuotaStyle::Rings, "Rings", "Session and week at a glance", rings))
-                    .child(option(QuotaStyle::Gauge, "Gauge", "Big countdown to reset", gauge))
-                    .child(option(QuotaStyle::Bars, "Bars", "Every limit, with pace", bars)),
+                    .child(option(QuotaStyle::Compact, tr("Compact", "紧凑"), tr("One line per account", "每行一个账号"), compact))
+                    .child(option(QuotaStyle::Rings, tr("Rings", "圆环"), tr("Session and week at a glance", "会话与每周额度一目了然"), rings))
+                    .child(option(QuotaStyle::Gauge, tr("Gauge", "仪表盘"), tr("Big countdown to reset", "突出显示重置倒计时"), gauge))
+                    .child(option(QuotaStyle::Bars, tr("Bars", "条形"), tr("Every limit, with pace", "查看每项限额和消耗速度"), bars)),
             )
             .child(note(
-                "Every style warns when an account is on track to run out before it resets. In Bars, the black tick shows where you’d be if you spread usage evenly until the reset.",
+                tr("Every style warns when an account is on track to run out before it resets. In Bars, the black tick shows where you’d be if you spread usage evenly until the reset.", "当额度预计在重置前耗尽时，所有样式都会显示提醒。条形图中的黑色刻度代表均匀消耗至重置时，当前应有的额度。"),
                 p.text_sub,
             ).line_height(relative(1.5)))
     }
 
     fn confirm_clear_history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.entity().downgrade();
         let host = self.store.read(cx).host();
+        let runtime = cx.global::<crate::antigravity::Runtime>();
+        let runtime = runtime.live.then(|| runtime.handle.clone());
         window.open_dialog(cx, move |dialog, _, cx| {
             let p = palette(cx).clone();
             let host = host.clone();
+            let runtime = runtime.clone();
+            let view = view.clone();
             dialog
                 .w(px(420.))
-                .title("Clear all quota history?")
+                .title(tr("Clear all quota history?", "清除全部额度历史记录？"))
                 .child(
                     note(
-                        "Charts start over from the next refresh. Accounts, sign-ins and current quota are kept.",
+                        tr("Clear quota history and local token caches. This keeps sign-ins, the original Antigravity logs and Codex cloud data.", "清除本地额度记录和 Token 缓存。保留账号、反重力原始记录和 Codex 云端用量。"),
                         p.text_sub,
                     )
                     .text_size(px(14.)),
@@ -675,11 +717,11 @@ impl SettingsWindow {
                 .footer(
                     dialog_footer()
                         .child(
-                            button("cancel", "Cancel", ButtonKind::Secondary, &p)
+                            button("cancel", tr("Cancel", "取消"), ButtonKind::Secondary, &p)
                                 .on_click(|_, window, cx| window.close_dialog(cx)),
                         )
                         .child(
-                            button("clear", "Clear history", ButtonKind::Danger, &p).on_click(
+                            button("clear", tr("Clear history", "清除历史记录"), ButtonKind::Danger, &p).on_click(
                                 move |_, window, cx| {
                                     window.close_dialog(cx);
                                     let work = host.call(
@@ -687,17 +729,33 @@ impl SettingsWindow {
                                         "/v2/quota-history".into(),
                                         None,
                                     );
+                                    let runtime = runtime.clone();
+                                    let view = view.clone();
                                     window
                                         .spawn(cx, async move |cx| {
-                                            let notification = match work.await {
+                                            let cleared = async {
+                                                work.await?;
+                                                if let Some(runtime) = runtime {
+                                                    runtime.spawn_blocking(|| {
+                                                        crate::quota_log::clear_all()?;
+                                                        crate::usage_cache::clear_all()?;
+                                                        crate::agy_tokens::clear()
+                                                    }).await??;
+                                                }
+                                                Ok::<_,anyhow::Error>(())
+                                            }.await;
+                                            let notification = match cleared {
                                                 Ok(_) => Notification::success(
-                                                    "Quota history cleared.",
+                                                    tr("Quota history cleared.", "额度历史记录已清除。"),
                                                 ),
-                                                Err(error) => Notification::error(format!(
-                                                    "Couldn’t clear quota history: {error:#}."
+                                                Err(error) => Notification::error(tr_format!("Couldn’t clear quota history: {error:#}.", "无法清除额度历史记录（{error:#}）。"
                                                 )),
                                             };
                                             let _ = cx.update(|window, cx| {
+                                                let _ = view.update(cx,|this,cx| {
+                                                    this.trends = Default::default();
+                                                    cx.notify();
+                                                });
                                                 window.push_notification(notification, cx)
                                             });
                                         })
@@ -741,9 +799,18 @@ fn mini_track(fill: f32, tick: f32, color: Hsla, p: &Palette) -> Div {
 
 fn recording_status(recording: Option<bool>, p: &Palette) -> impl IntoElement {
     let (dot, text) = match recording {
-        Some(true) => (p.primary, "Recording · kept for 30 days"),
-        Some(false) => (p.text_soft, "Not recording"),
-        None => (p.text_soft, "Unavailable while Quotio can’t reach its host"),
+        Some(true) => (
+            p.primary,
+            tr("Recording · kept for 30 days", "正在记录 · 保留 30 天"),
+        ),
+        Some(false) => (p.text_soft, tr("Not recording", "未记录")),
+        None => (
+            p.text_soft,
+            tr(
+                "Unavailable while Quotio can’t reach its host",
+                "暂时无法连接 Quotio 后台服务",
+            ),
+        ),
     };
     div()
         .flex()

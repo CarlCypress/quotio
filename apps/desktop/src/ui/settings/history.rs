@@ -1,5 +1,6 @@
 //! Quota history for one account, from the Wonder artboard "Quota history": pick a
 //! limit and a range, then read how much was left over time and when it reset.
+use crate::i18n::{tr, tr_format};
 use std::sync::Arc;
 
 use gpui_kit::component::WindowExt as _;
@@ -183,22 +184,45 @@ impl QuotaHistory {
 
     fn body(&self, used: bool, p: &Palette, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let catalog = match &self.catalog {
-            Load::Loading => return centered("Loading history…", p),
-            Load::Failed(error) => return centered(format!("Couldn’t load history: {error}."), p),
+            Load::Loading => return centered(tr("Loading history…", "正在加载历史记录…"), p),
+            Load::Failed(error) => {
+                return centered(
+                    tr_format!(
+                        "Couldn’t load history: {error}.",
+                        "无法加载历史记录（{error}）。"
+                    ),
+                    p,
+                );
+            }
             Load::Ready(catalog) => catalog,
         };
         if let Some(error) = catalog["recording_error"].as_str() {
-            return centered(format!("Quota history can’t be recorded: {error}."), p);
+            return centered(
+                tr_format!(
+                    "Quota history can’t be recorded: {error}.",
+                    "无法记录额度历史（{error}）。"
+                ),
+                p,
+            );
         }
         if self.metrics.is_empty() {
             return centered(
                 if catalog["recording_enabled"] == true {
-                    "No history yet. Quotio records quota each time it refreshes."
+                    tr(
+                        "No history yet. Quotio records quota each time it refreshes.",
+                        "暂无历史记录。Quotio 会在每次刷新时记录额度。",
+                    )
                 } else {
                     if cfg!(target_os = "macos") {
-                        "Quota history is off. Turn it on in Menu Bar settings."
+                        tr(
+                            "Quota history is off. Turn it on in Menu Bar settings.",
+                            "额度历史已关闭，请在“菜单栏”设置中开启。",
+                        )
                     } else {
-                        "Quota history is off. Turn it on in Tray settings."
+                        tr(
+                            "Quota history is off. Turn it on in Tray settings.",
+                            "额度历史已关闭，请在“托盘”设置中开启。",
+                        )
                     }
                 },
                 p,
@@ -222,9 +246,9 @@ impl QuotaHistory {
             .child(segmented(
                 "history-range",
                 &[
-                    (Range::Day, "24 hours"),
-                    (Range::Week, "7 days"),
-                    (Range::Month, "30 days"),
+                    (Range::Day, tr("24 hours", "24 小时")),
+                    (Range::Week, tr("7 days", "7 天")),
+                    (Range::Month, tr("30 days", "30 天")),
                 ],
                 &self.range,
                 p,
@@ -235,8 +259,14 @@ impl QuotaHistory {
             ));
 
         let content = match &self.chart {
-            Load::Loading => centered("Loading history…", p),
-            Load::Failed(error) => centered(format!("Couldn’t load history: {error}."), p),
+            Load::Loading => centered(tr("Loading history…", "正在加载历史记录…"), p),
+            Load::Failed(error) => centered(
+                tr_format!(
+                    "Couldn’t load history: {error}.",
+                    "无法加载历史记录（{error}）。"
+                ),
+                p,
+            ),
             Load::Ready(chart) => div()
                 .flex()
                 .flex_col()
@@ -265,18 +295,18 @@ impl QuotaHistory {
         );
         let now = OffsetDateTime::now_utc();
         let updated = date(&latest["fetched_at"]).map_or_else(
-            || "Not observed yet".to_owned(),
-            |at| format!("Updated {}", ago_phrase(now - at)),
+            || tr("Not observed yet", "暂无记录").to_owned(),
+            |at| tr_format!("Updated {}", "{}更新", ago_phrase(now - at)),
         );
         let reset = date(&latest["resets_at"])
             .map(|at| compact_reset(at, now, self.offset))
             .or_else(|| latest["reset_description"].as_str().map(str::to_owned))
-            .unwrap_or_else(|| "Unknown".to_owned());
+            .unwrap_or_else(|| tr("Unknown", "未知").to_owned());
         let lowest = chart["lowest_remaining_percent"].as_f64();
         let (extreme_label, extreme) = if used {
-            ("Highest used", lowest.map(|l| 100. - l))
+            (tr("Highest used", "最高用量"), lowest.map(|l| 100. - l))
         } else {
-            ("Lowest observed", lowest)
+            (tr("Lowest observed", "最低余量"), lowest)
         };
         let pace = self
             .paces
@@ -292,7 +322,11 @@ impl QuotaHistory {
                     pace.rate(pace.used_per_day)
                 )
             } else {
-                "Not enough use yet to estimate a rate.".to_owned()
+                tr(
+                    "Not enough use yet to estimate a rate.",
+                    "当前用量不足以估算消耗速度。",
+                )
+                .to_owned()
             }
         });
         let stat = |label: &str, value: String, color: gpui_kit::Hsla, caption: Option<String>| {
@@ -325,20 +359,26 @@ impl QuotaHistory {
         let last = match pace {
             Some(pace) => match pace.projected_empty {
                 Some(empty) => stat(
-                    "Forecast",
-                    format!("Runs out {}", weekday_time(empty, self.offset)),
+                    tr("Forecast", "预测"),
+                    tr_format!(
+                        "Runs out {}",
+                        "预计{}用完",
+                        weekday_time(empty, self.offset)
+                    ),
                     if pace.behind { p.away } else { p.primary },
-                    Some(format!(
+                    Some(tr_format!(
                         "Resets {}",
+                        "{}重置",
                         weekday_time(pace.resets_at, self.offset)
                     )),
                 ),
                 None => stat(
-                    "Forecast",
-                    "Lasts until reset".to_owned(),
+                    tr("Forecast", "预测"),
+                    tr("Lasts until reset", "可用至重置").to_owned(),
                     p.primary,
-                    Some(format!(
+                    Some(tr_format!(
                         "About {:.0}% left at reset.",
+                        "重置时预计还剩 {:.0}%。",
                         pace.remaining_at_reset(now).max(1.)
                     )),
                 ),
@@ -365,9 +405,9 @@ impl QuotaHistory {
                             .text_size(px(12.))
                             .text_color(p.text_sub)
                             .child(if used {
-                                "Quota used"
+                                tr("Quota used", "已用额度")
                             } else {
-                                "Quota remaining"
+                                tr("Quota remaining", "剩余额度")
                             }),
                     )
                     .child(
@@ -392,7 +432,12 @@ impl QuotaHistory {
                             .child(updated),
                     ),
             )
-            .child(stat("Expected reset", reset, p.text_strong, None))
+            .child(stat(
+                tr("Expected reset", "预计重置"),
+                reset,
+                p.text_strong,
+                None,
+            ))
             .child(last)
     }
 
@@ -493,7 +538,7 @@ impl QuotaHistory {
             if self.range == Range::Day {
                 format!("{:02}:{:02}", local.hour(), local.minute())
             } else {
-                format!("{} {}", &local.month().to_string()[..3], local.day())
+                crate::i18n::month_day(local)
             }
         };
         let x_axis = div()
@@ -504,7 +549,7 @@ impl QuotaHistory {
             .text_color(p.text_soft)
             .child(tick(start))
             .child(tick(start + (end - start) / 2))
-            .child("Now");
+            .child(tr("Now", "现在"));
         let detail = match self.hovered.and_then(|i| bins.get(i)) {
             Some(b) => {
                 let when = date(&b["last_observed_at"])
@@ -513,16 +558,24 @@ impl QuotaHistory {
                 let remaining = b["latest"]["quota"]["remaining_percent"].as_f64();
                 let value = remaining.map_or_else(String::new, |r| {
                     if used {
-                        format!("{:.0}% used", 100. - r)
+                        tr_format!("{:.0}% used", "已用 {:.0}%", 100. - r)
                     } else {
-                        format!("{r:.0}% left")
+                        tr_format!("{r:.0}% left", "剩余 {r:.0}%")
                     }
                 });
                 let samples = b["sample_count"].as_u64().unwrap_or(0);
-                let checks = if samples == 1 { "check" } else { "checks" };
+                let checks = if samples == 1 {
+                    tr("check", "次检查")
+                } else {
+                    tr("checks", "次检查")
+                };
                 format!("{when} · {value} · {samples} {checks}")
             }
-            None => "Point at a bar to see when it was observed.".to_owned(),
+            None => tr(
+                "Point at a bar to see when it was observed.",
+                "将鼠标悬停在柱形条上以查看记录时间。",
+            )
+            .to_owned(),
         };
         div()
             .flex()
@@ -555,10 +608,10 @@ impl QuotaHistory {
         let events: Vec<&Value> = chart["events"].as_array().into_iter().flatten().collect();
         let row = |event: &Value| {
             let kind = match event["kind"].as_str().unwrap_or_default() {
-                "reset_inferred" => "Quota reset",
-                "quota_increased" => "Quota went up",
-                "basis_changed" => "Plan or limit changed",
-                "clock_changed" => "Clock changed",
+                "reset_inferred" => tr("Quota reset", "额度已重置"),
+                "quota_increased" => tr("Quota went up", "额度已增加"),
+                "basis_changed" => tr("Plan or limit changed", "套餐或上限已变更"),
+                "clock_changed" => tr("Clock changed", "系统时间已变更"),
                 other => other,
             }
             .to_owned();
@@ -583,8 +636,9 @@ impl QuotaHistory {
                         .text_color(p.text_strong)
                         .child(kind),
                 )
-                .child(div().text_color(p.text_sub).child(format!(
+                .child(div().text_color(p.text_sub).child(tr_format!(
                     "{} → {} left",
+                    "剩余 {} → {}",
                     percent("before_remaining_percent"),
                     percent("after_remaining_percent")
                 )))
@@ -601,14 +655,26 @@ impl QuotaHistory {
                     .text_size(px(14.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(p.text_strong)
-                    .child("Events in this range"),
+                    .child(tr("Events in this range", "此时段内的事件")),
             )
             .when(events.is_empty(), |s| {
-                s.child(note("No resets or other changes in this range.", p.text_sub).pt(px(6.)))
+                s.child(
+                    note(
+                        tr(
+                            "No resets or other changes in this range.",
+                            "此时段内没有重置或其他变化。",
+                        ),
+                        p.text_sub,
+                    )
+                    .pt(px(6.)),
+                )
             })
             .children(events.iter().rev().take(SHOWN).map(|e| row(e)))
             .when(more > 0, |s| {
-                s.child(note(format!("And {more} earlier."), p.text_soft))
+                s.child(note(
+                    tr_format!("And {more} earlier.", "更早还有 {more} 项。"),
+                    p.text_soft,
+                ))
             })
     }
 
@@ -616,9 +682,8 @@ impl QuotaHistory {
     fn when(&self, at: OffsetDateTime) -> String {
         let local = self.local(at);
         format!(
-            "{} {} {:02}:{:02}",
-            &local.month().to_string()[..3],
-            local.day(),
+            "{} {:02}:{:02}",
+            crate::i18n::month_day(local),
             local.hour(),
             local.minute()
         )
@@ -644,7 +709,7 @@ impl Render for QuotaHistory {
                             .text_size(px(16.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text_strong)
-                            .child("Quota history"),
+                            .child(tr("Quota history", "额度历史")),
                     )
                     .child(
                         div()
@@ -662,7 +727,7 @@ impl Render for QuotaHistory {
             .child(self.body(used, &p, cx))
             .child(
                 dialog_footer().child(
-                    button("done", "Done", ButtonKind::Primary, &p)
+                    button("done", tr("Done", "完成"), ButtonKind::Primary, &p)
                         .on_click(|_, window, cx: &mut App| window.close_dialog(cx)),
                 ),
             )
@@ -676,8 +741,8 @@ fn metric_label(metric: &Value) -> String {
         .as_str()
         .filter(|g| !g.is_empty() && *g != name)
     {
-        Some(group) => format!("{group} · {name}"),
-        None => name.to_owned(),
+        Some(group) => format!("{group} · {}", crate::i18n::metric_label(name)),
+        None => crate::i18n::metric_label(name).to_owned(),
     }
 }
 
@@ -710,10 +775,13 @@ fn legend(p: &Palette) -> impl IntoElement {
         .gap(px(12.))
         .text_size(px(11.))
         .text_color(p.text_sub)
-        .child(item(div().bg(p.primary), "Observed"))
+        .child(item(div().bg(p.primary), tr("Observed", "已记录")))
         .child(item(
             div().border_1().border_color(p.stroke_soft),
-            "Not observed",
+            tr("Not observed", "无记录"),
         ))
-        .child(item(div().bg(p.text_soft.opacity(0.3)), "Reset"))
+        .child(item(
+            div().bg(p.text_soft.opacity(0.3)),
+            tr("Reset", "重置"),
+        ))
 }

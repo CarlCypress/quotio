@@ -1,6 +1,7 @@
 //! Notification-area icon on Windows, status item on macOS. tray-icon drives
 //! Shell_NotifyIcon or NSStatusItem from the thread that created it, which is GPUI's
 //! main thread and its event loop.
+use crate::i18n::tr;
 use anyhow::Result;
 use futures::channel::mpsc::UnboundedSender;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
@@ -12,6 +13,8 @@ use super::{TrayEvent, icon};
 
 pub struct Tray {
     pub(super) icon: TrayIcon,
+    menu_items: [MenuItem; 3],
+    language: std::cell::Cell<bool>,
 }
 
 fn bitmap(pixels: Vec<u8>) -> Result<Icon> {
@@ -24,9 +27,9 @@ impl Tray {
         _runtime: &tokio::runtime::Handle,
     ) -> Result<Self> {
         let menu = Menu::new();
-        let open = MenuItem::with_id("open", "Open Quotio…", true, None);
-        let refresh = MenuItem::with_id("refresh", "Refresh", true, None);
-        let quit = MenuItem::with_id("quit", "Quit Quotio", true, None);
+        let open = MenuItem::with_id("open", tr("Open Quotio…", "打开 Quotio…"), true, None);
+        let refresh = MenuItem::with_id("refresh", tr("Refresh", "刷新"), true, None);
+        let quit = MenuItem::with_id("quit", tr("Quit Quotio", "退出 Quotio"), true, None);
         menu.append(&refresh)?;
         menu.append(&open)?;
         menu.append(&PredefinedMenuItem::separator())?;
@@ -70,11 +73,21 @@ impl Tray {
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
             .build()?;
-        Ok(Self { icon })
+        Ok(Self {
+            icon,
+            menu_items: [open, refresh, quit],
+            language: std::cell::Cell::new(crate::i18n::zh()),
+        })
     }
 
     /// `gauge` is RGBA pixels from `icon::gauge`.
     pub fn update(&self, gauge: Vec<u8>, tooltip: String) {
+        let chinese = crate::i18n::zh();
+        if self.language.replace(chinese) != chinese {
+            self.menu_items[0].set_text(tr("Open Quotio…", "打开 Quotio…"));
+            self.menu_items[1].set_text(tr("Refresh", "刷新"));
+            self.menu_items[2].set_text(tr("Quit Quotio", "退出 Quotio"));
+        }
         if let Ok(icon) = bitmap(gauge) {
             let _ = self.icon.set_icon(Some(icon));
         }

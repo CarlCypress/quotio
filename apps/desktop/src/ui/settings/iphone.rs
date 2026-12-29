@@ -1,6 +1,7 @@
 //! iPhone Sharing page, from the Wonder artboard "Page - Quotio iPhone Sharing":
 //! connections the iPhone app reads quota through, pairing by QR code, and the
 //! devices that hold read-only access.
+use crate::i18n::{tr, tr_format};
 use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
@@ -56,7 +57,7 @@ impl SettingsWindow {
         let pair = button_with_icon(
             "pair",
             IconName::Plus,
-            "Pair iPhone",
+            tr("Pair iPhone", "配对 iPhone"),
             ButtonKind::Primary,
             &p,
         )
@@ -71,9 +72,20 @@ impl SettingsWindow {
         });
 
         let help = |mode: Mode| match mode {
-            Mode::LocalNetwork => format!("iPhone on the same Wi-Fi as {computer}."),
-            Mode::Tailscale => "Check quota away from home over your tailnet.".to_owned(),
-            Mode::Proxy => "Your own HTTPS reverse proxy forwards to Quotio.".to_owned(),
+            Mode::LocalNetwork => tr_format!(
+                "iPhone on the same Wi-Fi as {computer}.",
+                "iPhone 与{computer}连接同一个 Wi-Fi。"
+            ),
+            Mode::Tailscale => tr(
+                "Check quota away from home over your tailnet.",
+                "在外出时通过 Tailscale 网络查看额度。",
+            )
+            .to_owned(),
+            Mode::Proxy => tr(
+                "Your own HTTPS reverse proxy forwards to Quotio.",
+                "使用自己的 HTTPS 反向代理向 Quotio 转发请求。",
+            )
+            .to_owned(),
         };
         let mut cards: Vec<AnyElement> = [Mode::LocalNetwork, Mode::Tailscale]
             .into_iter()
@@ -98,7 +110,10 @@ impl SettingsWindow {
                     16.,
                     p.text_sub,
                 ))
-                .child("Advanced · custom HTTPS proxy, port")
+                .child(tr(
+                    "Advanced · custom HTTPS proxy, port",
+                    "高级 · 自定义 HTTPS 代理和端口",
+                ))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.sharing_advanced = !this.sharing_advanced;
                     cx.notify();
@@ -110,15 +125,22 @@ impl SettingsWindow {
         }
 
         let devices = match &self.devices {
-            None => note("Paired devices appear here.", p.text_soft)
-                .py(px(12.))
-                .into_any_element(),
-            Some(list) if list.is_empty() => {
-                note("No devices yet. Pair an iPhone to start.", p.text_soft)
-                    .text_size(px(14.))
-                    .py(px(12.))
-                    .into_any_element()
-            }
+            None => note(
+                tr("Paired devices appear here.", "已配对设备将显示在这里。"),
+                p.text_soft,
+            )
+            .py(px(12.))
+            .into_any_element(),
+            Some(list) if list.is_empty() => note(
+                tr(
+                    "No devices yet. Pair an iPhone to start.",
+                    "暂无设备。配对 iPhone 即可开始。",
+                ),
+                p.text_soft,
+            )
+            .text_size(px(14.))
+            .py(px(12.))
+            .into_any_element(),
             Some(list) => rows(list.iter().map(|d| self.device_row(d, &p, cx)), &p)
                 .rounded(px(16.))
                 .border_1()
@@ -127,22 +149,29 @@ impl SettingsWindow {
         };
 
         page_with(
-            "iPhone Sharing",
-            &format!(
-                "See quota on your iPhone and in widgets. Read-only — sign-ins stay on {computer}."
+            tr("iPhone Sharing", "iPhone 共享"),
+            &tr_format!(
+                "See quota on your iPhone and in widgets. Read-only — sign-ins stay on {computer}.",
+                "在 iPhone 和小组件中以只读方式查看额度。登录信息保留在{computer}上。"
             ),
             pair,
             &p,
         )
         .child(section(
-            "Connection",
-            "Turn on one or both. You pick which one each iPhone uses when pairing.",
+            tr("Connection", "连接方式"),
+            tr(
+                "Turn on one or both. You pick which one each iPhone uses when pairing.",
+                "可开启一种或多种连接方式。配对时为每台 iPhone 单独选择。",
+            ),
             div().flex().flex_col().gap(px(12.)).children(cards),
             &p,
         ))
         .child(section(
-            "Paired devices",
-            "Each device can only read quota. Access lasts 30 days, or until you revoke it.",
+            tr("Paired devices", "已配对设备"),
+            tr(
+                "Each device can only read quota. Access lasts 30 days, or until you revoke it.",
+                "每台设备只能查看额度。授权有效期为 30 天，你也可以随时撤销。",
+            ),
             div().flex().flex_col().gap(px(12.)).child(devices).child(
                 div()
                     .flex()
@@ -150,8 +179,9 @@ impl SettingsWindow {
                     .gap(px(6.))
                     .child(icon(IconName::Info, 14., p.text_soft))
                     .child(note(
-                        format!(
-                            "Keep Quotio running and {computer} awake so your iPhone can refresh."
+                        tr_format!(
+                            "Keep Quotio running and {computer} awake so your iPhone can refresh.",
+                            "请保持 Quotio 运行并让{computer}处于唤醒状态，以便 iPhone 刷新数据。"
                         ),
                         p.text_soft,
                     )),
@@ -230,20 +260,33 @@ impl SettingsWindow {
             .flex_col()
             .gap(px(12.))
             .child(field(
-                "Port",
+                tr("Port", "端口"),
                 text_field(&self.share_port, p).w(px(120.)),
                 p,
             ))
-            .child(field("Proxy address", text_field(&self.share_proxy, p), p))
-            .child(self.connection_card(
-                Mode::Proxy,
-                "Your own HTTPS reverse proxy forwards to Quotio on this port.".into(),
-                view,
+            .child(field(
+                tr("Proxy address", "代理地址"),
+                text_field(&self.share_proxy, p),
                 p,
-                cx,
             ))
+            .child(
+                self.connection_card(
+                    Mode::Proxy,
+                    tr(
+                        "Your own HTTPS reverse proxy forwards to Quotio on this port.",
+                        "自建 HTTPS 反向代理会将请求转发到 Quotio 的此端口。",
+                    )
+                    .into(),
+                    view,
+                    p,
+                    cx,
+                ),
+            )
             .child(note(
-                "Change the port while every connection is off.",
+                tr(
+                    "Change the port while every connection is off.",
+                    "更改端口前请关闭所有连接。",
+                ),
                 p.text_soft,
             ))
             .into_any_element()
@@ -257,8 +300,9 @@ impl SettingsWindow {
                 // Paired iPhones keep the old address; every connection shares one port.
                 Ok(port) if others_on && port != saved.port => {
                     window.push_notification(
-                        Notification::error(format!(
+                        Notification::error(tr_format!(
                             "Turn off every connection before changing the port, or use port {}.",
+                            "请先关闭所有连接再更改端口，或使用端口 {}。",
                             saved.port
                         )),
                         cx,
@@ -268,7 +312,10 @@ impl SettingsWindow {
                 Ok(port) if port > 0 => saved.port = port,
                 _ => {
                     window.push_notification(
-                        Notification::error("Enter a port between 1 and 65535."),
+                        Notification::error(tr(
+                            "Enter a port between 1 and 65535.",
+                            "端口必须介于 1 和 65535 之间。",
+                        )),
                         cx,
                     );
                     return;
@@ -295,10 +342,15 @@ impl SettingsWindow {
                         }
                     }),
                     Err(error) => {
-                        let verb = if on { "turn on" } else { "turn off" };
+                        let verb = if on {
+                            tr("turn on", "开启")
+                        } else {
+                            tr("turn off", "关闭")
+                        };
                         window.push_notification(
-                            Notification::error(format!(
+                            Notification::error(tr_format!(
                                 "Couldn’t {verb} {}: {error:#}.",
+                                "无法{verb}{}（{error:#}）。",
                                 mode.label().to_lowercase()
                             )),
                             cx,
@@ -313,7 +365,10 @@ impl SettingsWindow {
 
     fn device_row(&self, device: &Value, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let id = device["id"].as_str().unwrap_or_default().to_owned();
-        let label = device["label"].as_str().unwrap_or("Device").to_owned();
+        let label = device["label"]
+            .as_str()
+            .unwrap_or(tr("Device", "设备"))
+            .to_owned();
         let expires = device["expires_at"]
             .as_str()
             .and_then(|at| OffsetDateTime::parse(at, &Rfc3339).ok());
@@ -355,7 +410,7 @@ impl SettingsWindow {
                 // Quieter than the shared Secondary button: red label, hairline border.
                 button(
                     SharedString::from(format!("revoke-{id}")),
-                    "Revoke",
+                    tr("Revoke", "撤销"),
                     ButtonKind::Secondary,
                     p,
                 )
@@ -384,10 +439,13 @@ impl SettingsWindow {
             let (this, id) = (this.clone(), id.clone());
             dialog
                 .w(px(420.))
-                .title(format!("Revoke {label}?"))
+                .title(tr_format!("Revoke {label}?", "撤销对 {label} 的授权？"))
                 .child(
                     note(
-                        "It stops reading quota right away. Pair it again to bring it back.",
+                        tr(
+                            "It stops reading quota right away. Pair it again to bring it back.",
+                            "此设备将立即停止读取额度。再次配对即可恢复权限。",
+                        ),
                         p.text_sub,
                     )
                     .text_size(px(14.)),
@@ -395,16 +453,17 @@ impl SettingsWindow {
                 .footer(
                     dialog_footer()
                         .child(
-                            button("cancel", "Cancel", ButtonKind::Secondary, &p)
+                            button("cancel", tr("Cancel", "取消"), ButtonKind::Secondary, &p)
                                 .on_click(|_, window, cx| window.close_dialog(cx)),
                         )
-                        .child(button("revoke", "Revoke", ButtonKind::Danger, &p).on_click(
-                            move |_, window, cx| {
-                                window.close_dialog(cx);
-                                let id = id.clone();
-                                let _ = this.update(cx, |this, cx| this.revoke(id, window, cx));
-                            },
-                        )),
+                        .child(
+                            button("revoke", tr("Revoke", "撤销"), ButtonKind::Danger, &p)
+                                .on_click(move |_, window, cx| {
+                                    window.close_dialog(cx);
+                                    let id = id.clone();
+                                    let _ = this.update(cx, |this, cx| this.revoke(id, window, cx));
+                                }),
+                        ),
                 )
         });
     }
@@ -420,7 +479,10 @@ impl SettingsWindow {
             let _ = this.update_in(cx, |this, window, cx| {
                 if let Err(error) = result {
                     window.push_notification(
-                        Notification::error(format!("Couldn’t revoke the device: {error:#}.")),
+                        Notification::error(tr_format!(
+                            "Couldn’t revoke the device: {error:#}.",
+                            "无法撤销设备授权（{error:#}）。"
+                        )),
                         cx,
                     );
                 }
@@ -485,7 +547,7 @@ fn address_row(mode: Mode, endpoint: &Value, view: &Value, p: &Palette) -> impl 
             div()
                 .text_size(px(12.))
                 .text_color(p.text_soft)
-                .child("Address"),
+                .child(tr("Address", "地址")),
         )
         .child(
             div()
@@ -513,7 +575,10 @@ fn address_row(mode: Mode, endpoint: &Value, view: &Value, p: &Palette) -> impl 
                 .child(icon(IconName::Copy, 14., p.text_sub))
                 .on_click(move |_, window, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                    window.push_notification(Notification::info("Address copied."), cx);
+                    window.push_notification(
+                        Notification::info(tr("Address copied.", "已复制地址。")),
+                        cx,
+                    );
                 }),
         )
 }
@@ -540,16 +605,23 @@ fn icon_tile(glyph: IconName, on: bool, p: &Palette) -> impl IntoElement {
 fn expiry(at: OffsetDateTime) -> String {
     let days = (at - OffsetDateTime::now_utc()).whole_days();
     if at <= OffsetDateTime::now_utc() {
-        "Expired · pair again to restore access".into()
+        tr(
+            "Expired · pair again to restore access",
+            "已过期 · 重新配对以恢复访问权限",
+        )
+        .into()
     } else if days < 7 {
         let when = match days {
-            0 => "today".to_owned(),
-            1 => "in 1 day".to_owned(),
-            n => format!("in {n} days"),
+            0 => tr("today", "今天").to_owned(),
+            1 => tr("in 1 day", "1 天后").to_owned(),
+            n => tr_format!("in {n} days", "{n} 天后"),
         };
-        format!("Expires {when} · pair again to extend")
+        tr_format!(
+            "Expires {when} · pair again to extend",
+            "{when}过期 · 重新配对可延长有效期"
+        )
     } else {
-        format!("Expires {} {}", &at.month().to_string()[..3], at.day())
+        tr_format!("Expires {}", "{}过期", crate::i18n::month_day(at))
     }
 }
 
@@ -591,7 +663,7 @@ impl PairFlow {
     fn create(&mut self, cx: &mut Context<Self>) {
         let label = self.name.read(cx).value().trim().to_owned();
         if label.is_empty() {
-            self.error = Some("Name the device first.".into());
+            self.error = Some(tr("Name the device first.", "请先填写设备名称。").into());
             cx.notify();
             return;
         }
@@ -616,9 +688,7 @@ impl PairFlow {
                 let expires = created["client"]["expires_at"]
                     .as_str()
                     .and_then(|at| OffsetDateTime::parse(at, &Rfc3339).ok())
-                    .map_or_else(String::new, |at| {
-                        format!("{} {}", &at.month().to_string()[..3], at.day())
-                    });
+                    .map_or_else(String::new, |at| crate::i18n::month_day(at));
                 anyhow::Ok((Arc::new(Image::from_bytes(ImageFormat::Svg, svg)), expires))
             }
             .await;
@@ -630,8 +700,13 @@ impl PairFlow {
                         cx.emit(Paired);
                     }
                     Err(error) => {
-                        this.error =
-                            Some(format!("Couldn’t create a pairing code: {error:#}.").into())
+                        this.error = Some(
+                            tr_format!(
+                                "Couldn’t create a pairing code: {error:#}.",
+                                "无法生成配对码（{error:#}）。"
+                            )
+                            .into(),
+                        )
                     }
                 }
                 cx.notify();
@@ -654,7 +729,7 @@ impl Render for PairFlow {
                 .flex_col()
                 .items_center()
                 .gap(px(12.))
-                .child(title.child("Scan with your iPhone"))
+                .child(title.child(tr("Scan with your iPhone", "使用 iPhone 扫码")))
                 // QR readers need dark modules on a light background in any theme.
                 .child(
                     div()
@@ -665,8 +740,7 @@ impl Render for PairFlow {
                 )
                 .child(
                     note(
-                        format!(
-                            "Open Quotio on your iPhone and scan this code. It gives read-only access to quota until {expires}."
+                        tr_format!("Open Quotio on your iPhone and scan this code. It gives read-only access to quota until {expires}.", "在 iPhone 上打开 Quotio 并扫描此码。你可以在 {expires} 之前以只读方式查看额度。"
                         ),
                         p.text_sub,
                     )
@@ -674,7 +748,7 @@ impl Render for PairFlow {
                 )
                 .child(
                     note(
-                        "Anyone who sees this code can read your quota. Close this window when you’re done.",
+                        tr("Anyone who sees this code can read your quota. Close this window when you’re done.", "任何看到此码的人都能查看你的额度。配对后请关闭此窗口。"),
                         p.text_soft,
                     )
                     .text_center(),
@@ -683,11 +757,11 @@ impl Render for PairFlow {
                 .flex()
                 .flex_col()
                 .gap(px(16.))
-                .child(title.child("Pair iPhone"))
-                .child(field("Device name", text_field(&self.name, &p), &p))
+                .child(title.child(tr("Pair iPhone", "配对 iPhone")))
+                .child(field(tr("Device name", "设备名称"), text_field(&self.name, &p), &p))
                 .when(self.endpoints.len() > 1, |s| {
                     s.child(field(
-                        "Connection",
+                        tr("Connection", "连接方式"),
                         div().flex().gap(px(8.)).children(
                             self.endpoints.iter().enumerate().map(|(i, (mode, _))| {
                                 let active = i == self.selected;
@@ -720,21 +794,21 @@ impl Render for PairFlow {
         };
         let footer = match &self.code {
             Some(_) => dialog_footer().child(
-                button("done", "Done", ButtonKind::Primary, &p)
+                button("done", tr("Done", "完成"), ButtonKind::Primary, &p)
                     .on_click(|_, window, cx: &mut App| window.close_dialog(cx)),
             ),
             None => dialog_footer()
                 .child(
-                    button("cancel", "Cancel", ButtonKind::Secondary, &p)
+                    button("cancel", tr("Cancel", "取消"), ButtonKind::Secondary, &p)
                         .on_click(|_, window, cx: &mut App| window.close_dialog(cx)),
                 )
                 .child(
                     button(
                         "create",
                         if self.working {
-                            "Creating…"
+                            tr("Creating…", "正在生成…")
                         } else {
-                            "Show pairing code"
+                            tr("Show pairing code", "显示配对码")
                         },
                         ButtonKind::Primary,
                         &p,
