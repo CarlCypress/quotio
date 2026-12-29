@@ -2,25 +2,33 @@
 //! backed by the Rust host from `apps/cli` running in this process.
 // Release builds on Windows open no console window.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+mod agy;
+mod agy_tokens;
+mod antigravity;
 mod app;
 mod assets;
 mod autostart;
 mod catalog;
+mod codex_usage;
 mod host;
+mod i18n;
 mod migration;
 mod model;
 mod notifier;
 mod prefs;
 mod providers;
 mod proxy;
+mod quota_log;
 mod sharing;
 #[cfg(target_os = "macos")]
 mod sparkle;
 mod store;
 mod theme;
 mod tray;
+mod trend;
 mod ui;
 mod updater;
+mod usage_cache;
 #[cfg(target_os = "linux")]
 mod x11;
 
@@ -42,6 +50,9 @@ Usage: quotio-desktop [--demo | --fixture <snapshot.json>] [--show-menu] [--show
   --fixture <path>  Render a saved /v2 snapshot without starting the host
   --show-menu       Open the quota popup at startup
   --show-settings   Open the settings window at startup
+  --show-trends     Open combined token usage on Windows
+  --show-antigravity-trends  Open tracked Antigravity balances on Windows
+  --connect-antigravity  Follow the signed-in Antigravity CLI account on Windows
   --version         Print the version and Preview build marker, then exit";
 
 #[derive(Default)]
@@ -50,6 +61,8 @@ struct Options {
     fixture: Option<PathBuf>,
     show_menu: bool,
     show_settings: bool,
+    trends: Option<bool>,
+    connect_antigravity: bool,
 }
 
 fn parse_args() -> Result<Options> {
@@ -61,6 +74,9 @@ fn parse_args() -> Result<Options> {
             "--fixture" => options.fixture = Some(args.next().context(USAGE)?.into()),
             "--show-menu" => options.show_menu = true,
             "--show-settings" => options.show_settings = true,
+            "--show-trends" if cfg!(windows) => options.trends = Some(false),
+            "--show-antigravity-trends" if cfg!(windows) => options.trends = Some(true),
+            "--connect-antigravity" => options.connect_antigravity = true,
             "--version" => {
                 println!(
                     "quotio-desktop {}{}",
@@ -87,6 +103,7 @@ fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let options = parse_args()?;
     let preferences = prefs::Store::load(options.fixture.is_none());
+    i18n::set(preferences.prefs.language);
 
     let (client, clock, host): (Arc<dyn HostClient>, Clock, Option<EmbeddedHost>) =
         match &options.fixture {
@@ -131,6 +148,14 @@ fn main() -> Result<()> {
             eprintln!("Could not load bundled fonts: {error:#}");
         }
         cx.set_global(preferences);
+        let live_google = cfg!(windows) && options.fixture.is_none() && !options.demo;
+        if live_google && options.connect_antigravity {
+            prefs::update(cx, |p| p.track_antigravity = true);
+        }
+        cx.set_global(antigravity::Runtime {
+            handle: runtime.clone(),
+            live: live_google,
+        });
         cx.set_global(migration::Migration::new(
             options.fixture.is_none() && !options.demo,
         ));
@@ -190,7 +215,14 @@ fn main() -> Result<()> {
         })
         .detach();
 
-        if options.show_settings || !has_tray {
+        if let Some(google) = options.trends {
+            let tab = if google {
+                ui::settings::Source::Antigravity
+            } else {
+                ui::settings::Source::Total
+            };
+            app::open_settings_at(ui::settings::Page::Trends(tab), cx);
+        } else if options.show_settings || !has_tray {
             app::open_settings(cx);
         }
         if cx

@@ -343,7 +343,7 @@ pub fn open_history(account: crate::model::AccountView, cx: &mut App) {
 
 /// Move a popup after it was opened. GPUI only places windows when it opens them.
 /// ponytail: X11 and Win32 only; Wayland and macOS keep the opening position.
-pub fn move_popup(window: &gpui_kit::Window, origin: Point<Pixels>) {
+pub fn move_popup(window: &gpui_kit::Window, origin: Point<Pixels>, _cx: &mut App) {
     #[cfg(target_os = "linux")]
     if let Err(error) = crate::x11::place_popup(window, origin) {
         eprintln!("Could not move the quota menu: {error:#}");
@@ -354,16 +354,25 @@ pub fn move_popup(window: &gpui_kit::Window, origin: Point<Pixels>) {
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
         };
-        // `Window` has its own `window_handle`; this is the raw platform handle.
-        if let Ok(handle) = HasWindowHandle::window_handle(window)
-            && let RawWindowHandle::Win32(handle) = handle.as_raw()
-        {
-            let scale = window.scale_factor();
+        // SetWindowPos synchronously delivers WM_MOVE. Run after prepaint and
+        // release the GPUI borrow before Windows calls back into bounds_changed.
+        let popup = window.window_handle();
+        _cx.spawn(async move |cx| {
+            let Ok(Some((hwnd, scale))) = popup.update(cx, |_, window, _| {
+                let handle = HasWindowHandle::window_handle(window).ok()?;
+                let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+                    return None;
+                };
+                Some((handle.hwnd, window.scale_factor()))
+            }) else {
+                return; // The popup has already closed.
+            };
             let (x, y) = (f32::from(origin.x) * scale, f32::from(origin.y) * scale);
-            // SAFETY: the handle belongs to this live window, and nothing else is changed.
+            // SAFETY: The live window was just resolved on this UI thread.
+            // There is no await between looking up the HWND and using it.
             unsafe {
                 SetWindowPos(
-                    handle.hwnd.get() as _,
+                    hwnd.get() as _,
                     std::ptr::null_mut(),
                     x.round() as i32,
                     y.round() as i32,
@@ -372,7 +381,8 @@ pub fn move_popup(window: &gpui_kit::Window, origin: Point<Pixels>) {
                     SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
                 );
             }
-        }
+        })
+        .detach();
     }
     #[cfg(target_os = "macos")]
     let _ = (window, origin);

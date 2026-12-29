@@ -1,5 +1,6 @@
 //! Projects a host `/v2` snapshot into render-ready rows. Pure functions only, so the
 //! wording and thresholds are testable without a window.
+use crate::i18n::{tr, tr_format};
 use quotio::contract::summary::Summary;
 use quotio::contract::{Account, Action, ConnectionState, Freshness, Metric, Snapshot, Usage};
 use quotio::domain::Quota;
@@ -103,9 +104,13 @@ impl Pace {
     /// `~9% an hour` inside a window shorter than a day, `~34% a day` otherwise.
     pub fn rate(&self, per_day: f64) -> String {
         if self.window < Duration::DAY {
-            format!("~{}% an hour", (per_day / 24.).round().max(1.))
+            tr_format!(
+                "~{}% an hour",
+                "每小时约 {}%",
+                (per_day / 24.).round().max(1.)
+            )
         } else {
-            format!("~{}% a day", per_day.round().max(1.))
+            tr_format!("~{}% a day", "每天约 {}%", per_day.round().max(1.))
         }
     }
 }
@@ -135,9 +140,9 @@ impl MetricView {
     pub fn reset_sentence(&self) -> Option<String> {
         let reset = self.reset.as_deref()?;
         Some(if reset.starts_with(|c: char| c.is_ascii_digit()) {
-            format!("Resets in {reset}")
+            tr_format!("Resets in {reset}", "{reset}后重置")
         } else {
-            format!("Resets {reset}")
+            tr_format!("Resets {reset}", "{reset}重置")
         })
     }
 }
@@ -259,11 +264,11 @@ impl Overview {
     /// Status line under the app name: `4 accounts · updated 2 min ago`.
     pub fn status_line(&self) -> String {
         let count = match self.account_count {
-            1 => "1 account".to_owned(),
-            n => format!("{n} accounts"),
+            1 => tr("1 account", "1 个账号").to_owned(),
+            n => tr_format!("{n} accounts", "{n} 个账号"),
         };
         match &self.updated {
-            Some(updated) => format!("{count} · updated {updated}"),
+            Some(updated) => tr_format!("{count} · updated {updated}", "{count} · {updated}更新"),
             None => count,
         }
     }
@@ -320,12 +325,19 @@ pub fn overview(
         let name = providers::display_name(provider);
         let view = IssueView {
             title: match issue.code.as_str() {
-                "authentication" => format!("{name} sign-in expired"),
-                "local_credential_storage" => format!("Allow access to the {name} login"),
-                _ => format!("Couldn’t refresh {name}"),
+                "authentication" => tr_format!("{name} sign-in expired", "{name} 登录已过期"),
+                "local_credential_storage" => tr_format!(
+                    "Allow access to the {name} login",
+                    "允许访问 {name} 的登录信息"
+                ),
+                _ => tr_format!("Couldn’t refresh {name}", "无法刷新 {name}"),
             },
-            detail: "Quotio couldn’t read a login for this provider.".into(),
-            action: "Open Quotio".into(),
+            detail: tr(
+                "Quotio couldn’t read a login for this provider.",
+                "Quotio 无法读取此服务商的登录信息。",
+            )
+            .into(),
+            action: tr("Open Quotio", "打开 Quotio").into(),
             fix: Fix::Retry,
         };
         match groups.iter_mut().find(|g| &g.provider_id == provider) {
@@ -381,8 +393,8 @@ fn account_view(
     // Signing in again would add a second account; a rejected key is replaced.
     let issue = issue.map(|issue| match issue.fix {
         Fix::SignIn if key_source.is_some() => IssueView {
-            title: "API key rejected".into(),
-            action: "Replace key".into(),
+            title: tr("API key rejected", "API 密钥无效").into(),
+            action: tr("Replace key", "更换密钥").into(),
             fix: Fix::ReplaceKey,
             ..issue
         },
@@ -444,15 +456,20 @@ fn total(
 
 fn issue(account: &Account, usage: Option<&Usage>, now: OffsetDateTime) -> Option<IssueView> {
     let refresh_failed = |at: Option<OffsetDateTime>| IssueView {
-        title: "Couldn’t refresh".into(),
+        title: tr("Couldn’t refresh", "无法刷新").into(),
         detail: match at {
-            Some(at) => format!(
+            Some(at) => tr_format!(
                 "The last refresh failed {}. Retrying won’t sign you out.",
+                "上次刷新于{}失败。重试不会退出登录。",
                 ago_phrase(now - at)
             ),
-            None => "The last refresh failed. Retrying won’t sign you out.".into(),
+            None => tr(
+                "The last refresh failed. Retrying won’t sign you out.",
+                "上次刷新失败。重试不会退出登录。",
+            )
+            .into(),
         },
-        action: "Retry".into(),
+        action: tr("Retry", "重试").into(),
         fix: Fix::Retry,
     };
     // The source that needs attention says how to fix it.
@@ -475,45 +492,60 @@ fn issue(account: &Account, usage: Option<&Usage>, now: OffsetDateTime) -> Optio
             .any(|s| s.origin == quotio::domain::AccountOrigin::Owned);
     match account.state {
         ConnectionState::NeedsLogin if renew_here => Some(IssueView {
-            title: "Sign-in expired".into(),
-            detail: "Quota is no longer updating.".into(),
-            action: "Sign in again".into(),
+            title: tr("Sign-in expired", "登录已过期").into(),
+            detail: tr("Quota is no longer updating.", "额度已停止更新。").into(),
+            action: tr("Sign in again", "重新登录").into(),
             fix: Fix::SignIn,
         }),
         ConnectionState::NeedsLogin => Some(IssueView {
-            title: "Sign-in expired".into(),
-            detail: format!(
+            title: tr("Sign-in expired", "登录已过期").into(),
+            detail: tr_format!(
                 "Sign in again in {}, then retry.",
+                "请先在 {} 中重新登录，再重试。",
                 providers::display_name(&account.provider_id)
             ),
-            action: "Retry".into(),
+            action: tr("Retry", "重试").into(),
             fix: Fix::Retry,
         }),
         // `credential_storage` is Quotio's own store; `local_credential_storage`
         // is the provider app's login, which needs the source authorized.
         ConnectionState::NeedsAuthorization if vault_locked => Some(IssueView {
-            title: "Allow access to saved sign-ins".into(),
-            detail: "Quotio can’t open the sign-in it saved for this account.".into(),
-            action: "Grant access".into(),
+            title: tr("Allow access to saved sign-ins", "允许访问已保存的登录信息").into(),
+            detail: tr(
+                "Quotio can’t open the sign-in it saved for this account.",
+                "Quotio 无法读取为此账号保存的登录信息。",
+            )
+            .into(),
+            action: tr("Grant access", "授权访问").into(),
             fix: Fix::UnlockVault,
         }),
         ConnectionState::NeedsAuthorization => Some(match source_fix("authorize") {
             Some(source) => IssueView {
-                title: format!(
+                title: tr_format!(
                     "Allow access to the {} login",
+                    "允许访问 {} 的登录信息",
                     providers::display_name(&account.provider_id)
                 ),
-                detail: "Quotio found this login but can’t read it yet.".into(),
-                action: "Grant access".into(),
+                detail: tr(
+                    "Quotio found this login but can’t read it yet.",
+                    "Quotio 找到了此登录信息，但尚无权读取。",
+                )
+                .into(),
+                action: tr("Grant access", "授权访问").into(),
                 fix: Fix::Authorize(source),
             },
             None => IssueView {
-                title: format!(
+                title: tr_format!(
                     "Allow access to the {} login",
+                    "允许访问 {} 的登录信息",
                     providers::display_name(&account.provider_id)
                 ),
-                detail: "Quotio found this login but can’t read it yet.".into(),
-                action: "Retry".into(),
+                detail: tr(
+                    "Quotio found this login but can’t read it yet.",
+                    "Quotio 找到了此登录信息，但尚无权读取。",
+                )
+                .into(),
+                action: tr("Retry", "重试").into(),
                 fix: Fix::Retry,
             },
         }),
@@ -566,10 +598,10 @@ fn metric_view(metric: &Metric, now: OffsetDateTime, offset: UtcOffset, used: bo
                 },
             )
         }
-        Quota::Unlimited => ("Unlimited".into(), None, Tone::Neutral),
+        Quota::Unlimited => (tr("Unlimited", "不限").into(), None, Tone::Neutral),
         Quota::Limit { amount, unit } => (format!("{amount} {unit}"), None, Tone::Neutral),
         Quota::Unknown => ("—".into(), None, Tone::Neutral),
-        Quota::Disabled => ("Off".into(), None, Tone::Neutral),
+        Quota::Disabled => (tr("Off", "已关闭").into(), None, Tone::Neutral),
     };
     let reset = metric
         .resets_at
@@ -577,7 +609,12 @@ fn metric_view(metric: &Metric, now: OffsetDateTime, offset: UtcOffset, used: bo
             // A daily window resets at the same time every day.
             Some(86_400) if at > now => {
                 let local = at.to_offset(offset);
-                format!("at {:02}:{:02}", local.hour(), local.minute())
+                tr_format!(
+                    "at {:02}:{:02}",
+                    "每天 {:02}:{:02}",
+                    local.hour(),
+                    local.minute()
+                )
             }
             _ => compact_reset(at, now, offset),
         })
@@ -598,8 +635,11 @@ fn metric_view(metric: &Metric, now: OffsetDateTime, offset: UtcOffset, used: bo
             .as_deref()
             .filter(|g| !g.is_empty() && *g != metric.display_name)
         {
-            Some(group) => format!("{group} · {}", metric.display_name),
-            None => metric.display_name.clone(),
+            Some(group) => format!(
+                "{group} · {}",
+                crate::i18n::metric_label(&metric.display_name)
+            ),
+            None => crate::i18n::metric_label(&metric.display_name).to_owned(),
         },
         value,
         remaining,
@@ -616,13 +656,13 @@ fn metric_view(metric: &Metric, now: OffsetDateTime, offset: UtcOffset, used: bo
 pub fn compact_reset(at: OffsetDateTime, now: OffsetDateTime, offset: UtcOffset) -> String {
     let left = at - now;
     if left <= Duration::ZERO {
-        return "now".into();
+        return tr("now", "刚刚").into();
     }
     if left < Duration::DAY {
         let minutes = left.whole_minutes().max(1);
         return match (minutes / 60, minutes % 60) {
-            (0, m) => format!("{m}m"),
-            (h, m) => format!("{h}h {m:02}m"),
+            (0, m) => tr_format!("{m}m", "{m}分"),
+            (h, m) => tr_format!("{h}h {m:02}m", "{h}小时{m:02}分"),
         };
     }
     weekday_time(at, offset)
@@ -631,12 +671,14 @@ pub fn compact_reset(at: OffsetDateTime, now: OffsetDateTime, offset: UtcOffset)
 /// `Mon 09:00` in local time.
 pub fn weekday_time(at: OffsetDateTime, offset: UtcOffset) -> String {
     let local = at.to_offset(offset);
-    format!(
-        "{} {:02}:{:02}",
-        &local.weekday().to_string()[..3],
-        local.hour(),
-        local.minute()
-    )
+    let weekday = local.weekday().to_string();
+    let label = if crate::i18n::zh() {
+        ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+            [local.weekday().number_days_from_monday() as usize]
+    } else {
+        &weekday[..3]
+    };
+    format!("{} {:02}:{:02}", label, local.hour(), local.minute())
 }
 
 /// `********@*****.com` for an email, stars otherwise, as the macOS app masks
@@ -657,13 +699,13 @@ pub fn mask(name: &str) -> String {
 pub fn compact_ago(elapsed: Duration) -> String {
     let minutes = elapsed.whole_minutes();
     if minutes < 1 {
-        "now".into()
+        tr("now", "刚刚").into()
     } else if minutes < 60 {
-        format!("{minutes}m")
+        tr_format!("{minutes}m", "{minutes}分")
     } else if minutes < 60 * 24 {
-        format!("{}h", minutes / 60)
+        tr_format!("{}h", "{}小时", minutes / 60)
     } else {
-        format!("{}d", minutes / (60 * 24))
+        tr_format!("{}d", "{}天", minutes / (60 * 24))
     }
 }
 
@@ -671,13 +713,13 @@ pub fn compact_ago(elapsed: Duration) -> String {
 pub fn ago_phrase(elapsed: Duration) -> String {
     let minutes = elapsed.whole_minutes();
     if minutes < 1 {
-        "just now".into()
+        tr("just now", "刚刚").into()
     } else if minutes < 60 {
-        format!("{minutes} min ago")
+        tr_format!("{minutes} min ago", "{minutes} 分钟前")
     } else if minutes < 60 * 24 {
-        format!("{} h ago", minutes / 60)
+        tr_format!("{} h ago", "{} 小时前", minutes / 60)
     } else {
-        format!("{} d ago", minutes / (60 * 24))
+        tr_format!("{} d ago", "{} 天前", minutes / (60 * 24))
     }
 }
 

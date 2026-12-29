@@ -15,6 +15,8 @@ pub use reqwest::Method;
 use serde_json::Value;
 use tokio::{runtime::Runtime, sync::oneshot};
 
+use crate::i18n::{tr, zh};
+
 pub trait HostClient: Send + Sync + 'static {
     fn snapshot(&self) -> BoxFuture<'static, Result<Snapshot>>;
     fn refresh(&self, provider: Option<String>) -> BoxFuture<'static, Result<()>>;
@@ -52,34 +54,70 @@ impl std::fmt::Display for HostError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let message = match self.code.as_str() {
             "credential_storage_unavailable" | "account_storage_disabled" => {
-                "the account vault is locked"
+                tr("the account vault is locked", "账号凭据库已锁定")
             }
-            "duplicate_account" => "this account is already in Quotio",
-            "account_not_found" => "the account no longer exists",
-            "account_busy" => "the account is busy; try again in a moment",
-            "invalid_label" => "names must be 1–80 characters",
-            "invalid_credential" | "credential_validation_failed" => {
-                "the provider did not accept this credential"
+            "duplicate_account" => tr("this account is already in Quotio", "此账号已添加到 Quotio"),
+            "account_not_found" => tr("the account no longer exists", "此账号已不存在"),
+            "account_busy" => tr(
+                "the account is busy; try again in a moment",
+                "此账号正在使用中，请稍后再试",
+            ),
+            "invalid_label" => tr(
+                "names must be 1–80 characters",
+                "名称长度应为 1 至 80 个字符",
+            ),
+            "invalid_credential" | "credential_validation_failed" => tr(
+                "the provider did not accept this credential",
+                "服务商未接受此凭据",
+            ),
+            "native_login_required" => tr(
+                "sign in with the provider’s own app first",
+                "请先在服务商的官方应用中登录",
+            ),
+            "unsupported_operation" => tr(
+                "this provider does not support that",
+                "此服务商不支持该操作",
+            ),
+            "oauth_failed" => tr("sign-in failed", "登录失败"),
+            "oauth_expired_or_cancelled" | "expired" => {
+                tr("sign-in expired; start again", "登录已超时，请重新登录")
             }
-            "native_login_required" => "sign in with the provider’s own app first",
-            "unsupported_operation" => "this provider does not support that",
-            "oauth_failed" => "sign-in failed",
-            "oauth_expired_or_cancelled" | "expired" => "sign-in expired; start again",
-            "callback_port_unavailable" => {
-                "another app is using the sign-in port (1455); close it and retry"
+            "callback_port_unavailable" => tr(
+                "another app is using the sign-in port (1455); close it and retry",
+                "其他应用正在使用登录端口 1455，请关闭该应用并重试",
+            ),
+            "permission_required" => tr(
+                "Quotio needs permission to read this login",
+                "Quotio 需要获得读取此登录信息的权限",
+            ),
+            "entry_required" => tr("choose which login to add", "请选择要添加的账号"),
+            "no_saved_accounts" => tr("demo mode does not save accounts", "演示模式不会保存账号"),
+            "revision_conflict" | "settings_busy" => tr(
+                "settings changed elsewhere; try again",
+                "设置已在其他位置更改，请重试",
+            ),
+            "setting_overridden" => tr(
+                "this setting is fixed by a command-line option",
+                "此设置由命令行选项指定",
+            ),
+            "share_port_unavailable" => tr("that port is already in use", "此端口已被占用"),
+            "network_address_unavailable" => {
+                tr("that network address is not available", "此网络地址不可用")
             }
-            "permission_required" => "Quotio needs permission to read this login",
-            "entry_required" => "choose which login to add",
-            "no_saved_accounts" => "demo mode does not save accounts",
-            "revision_conflict" | "settings_busy" => "settings changed elsewhere; try again",
-            "setting_overridden" => "this setting is fixed by a command-line option",
-            "share_port_unavailable" => "that port is already in use",
-            "network_address_unavailable" => "that network address is not available",
-            "invalid_share_address" => "enter an address like 192.168.1.24:6768",
-            "invalid_public_url" => "enter an https:// address",
-            "disable_sharing_before_changing_origin" => "turn sharing off before changing it",
-            "history_storage_unavailable" => "quota history is unavailable",
-            "operation_timeout" => "the host did not finish in time",
+            "invalid_share_address" => tr(
+                "enter an address like 192.168.1.24:6768",
+                "请输入类似 192.168.1.24:6768 的地址",
+            ),
+            "invalid_public_url" => tr("enter an https:// address", "请输入以 https:// 开头的地址"),
+            "disable_sharing_before_changing_origin" => tr(
+                "turn sharing off before changing it",
+                "请先关闭共享再更改地址",
+            ),
+            "history_storage_unavailable" => {
+                tr("quota history is unavailable", "额度历史记录不可用")
+            }
+            "operation_timeout" => tr("the host did not finish in time", "本地服务响应超时"),
+            code if zh() => return write!(f, "本地服务返回错误 {code}"),
             code => return write!(f, "the host returned {code}"),
         };
         f.write_str(message)
@@ -478,6 +516,7 @@ async fn check(response: reqwest::Response) -> Result<reqwest::Response> {
     let body: Value = response.json().await.unwrap_or_default();
     match body["error"].as_str() {
         Some(code) => Err(HostError { code: code.into() }.into()),
+        None if zh() => bail!("本地服务返回状态 {status}"),
         None => bail!("host returned {status}"),
     }
 }
@@ -496,11 +535,29 @@ impl HostClient for FixtureClient {
     }
 
     fn call(&self, _: Method, _: String, _: Option<Value>) -> BoxFuture<'static, Result<Value>> {
-        async { bail!("changes are not available while showing a fixture") }.boxed()
+        async {
+            bail!(
+                "{}",
+                tr(
+                    "changes are not available while showing a fixture",
+                    "查看示例数据时无法保存更改"
+                )
+            )
+        }
+        .boxed()
     }
 
     fn mutate(&self, _: Method, _: String, _: Option<Value>) -> BoxFuture<'static, Result<Value>> {
-        async { bail!("changes are not available while showing a fixture") }.boxed()
+        async {
+            bail!(
+                "{}",
+                tr(
+                    "changes are not available while showing a fixture",
+                    "查看示例数据时无法保存更改"
+                )
+            )
+        }
+        .boxed()
     }
 }
 

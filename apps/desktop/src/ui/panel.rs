@@ -1,5 +1,6 @@
 //! The account panel beside the tray popup, from the design's "Detailed Menu With
 //! Account Submenu": each limit over its window, and a way into the full history.
+use crate::i18n::{tr, tr_format};
 use std::collections::HashMap;
 
 use gpui_kit::assets::IconName;
@@ -89,9 +90,9 @@ fn window_name(window: Duration) -> String {
     } else if window == Duration::days(7) {
         "weekly".into()
     } else if window < Duration::DAY {
-        format!("{} hours", window.whole_hours())
+        tr_format!("{} hours", "{} 小时", window.whole_hours())
     } else {
-        format!("{} days", window.whole_days())
+        tr_format!("{} days", "{} 天", window.whole_days())
     }
 }
 
@@ -193,7 +194,7 @@ impl Render for AccountPanel {
                                         .flex_none()
                                         .text_size(px(11.))
                                         .text_color(p.text_soft)
-                                        .child(format!("Updated {updated}")),
+                                        .child(tr_format!("Updated {updated}", "{updated}更新")),
                                 )
                             }),
                     )
@@ -221,11 +222,11 @@ impl Render for AccountPanel {
                                 .px(px(6.))
                                 .text_size(px(11.))
                                 .text_color(p.text_soft)
-                                .child(swatch("Recorded", p.primary))
-                                .child(swatch("Even pace", p.text_soft))
-                                .child(swatch("Projection", p.primary))
+                                .child(swatch(tr("Recorded", "已记录"), p.primary))
+                                .child(swatch(tr("Even pace", "均匀消耗"), p.text_soft))
+                                .child(swatch(tr("Projection", "预测"), p.primary))
                                 .child(div().flex_1())
-                                .child("Estimated"),
+                                .child(tr("Estimated", "预估")),
                         )
                     })
                     .child(div().mx(px(6.)).h(px(1.)).bg(p.stroke_soft))
@@ -243,7 +244,7 @@ impl Render for AccountPanel {
                             .text_size(px(13.))
                             .text_color(p.text_strong)
                             .child(icon(IconName::RotateCcwClock, 15., p.text_sub))
-                            .child("Open quota history…")
+                            .child(tr("Open quota history…", "查看额度历史…"))
                             .on_click(move |_, window, cx| {
                                 // This window is mid-update, so the shell can't close it for us.
                                 window.remove_window();

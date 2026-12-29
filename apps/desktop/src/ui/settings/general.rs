@@ -1,6 +1,7 @@
 //! General page, built from the Wonder artboard "Page - Quotio Settings General".
-//! Show in Dock is macOS only. Language offers English only until the app is localized.
+//! Show in Dock is macOS only.
 //! "Show guide" opens the add-account dialog.
+use crate::i18n::{tr, tr_format};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
@@ -21,14 +22,16 @@ use crate::ui::{ButtonKind, button_with_icon, icon};
 use crate::{autostart, prefs, theme};
 
 /// Seconds between scheduled refreshes; zero refreshes only on request.
-const INTERVALS: [(u64, &str); 6] = [
-    (0, "Manual"),
-    (60, "Every minute"),
-    (120, "Every 2 minutes"),
-    (300, "Every 5 minutes"),
-    (600, "Every 10 minutes"),
-    (900, "Every 15 minutes"),
-];
+fn intervals() -> [(u64, &'static str); 6] {
+    [
+        (0, tr("Manual", "手动")),
+        (60, tr("Every minute", "每分钟")),
+        (120, tr("Every 2 minutes", "每 2 分钟")),
+        (300, tr("Every 5 minutes", "每 5 分钟")),
+        (600, tr("Every 10 minutes", "每 10 分钟")),
+        (900, tr("Every 15 minutes", "每 15 分钟")),
+    ]
+}
 
 impl SettingsWindow {
     pub(super) fn general_page(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -43,15 +46,16 @@ impl SettingsWindow {
         };
 
         let launch = row(
-            "Launch at login",
+            tr("Launch at login", "登录时启动"),
             Some(
-                format!(
+                tr_format!(
                     "Start Quotio quietly in the {} when you {}.",
+                    "{1}系统后，在{0}中静默启动 Quotio。",
                     tray_name(),
                     if cfg!(target_os = "macos") {
-                        "log in"
+                        tr("log in", "登录")
                     } else {
-                        "sign in"
+                        tr("sign in", "登录")
                     }
                 )
                 .into(),
@@ -64,8 +68,9 @@ impl SettingsWindow {
                 cx.listener(|this, on: &bool, window, cx| {
                     if let Err(error) = autostart::set(*on) {
                         window.push_notification(
-                            Notification::error(format!(
-                                "Couldn’t change launch at login: {error:#}."
+                            Notification::error(tr_format!(
+                                "Couldn’t change launch at login: {error:#}.",
+                                "无法更改登录启动选项（{error:#}）。"
                             )),
                             cx,
                         );
@@ -81,8 +86,14 @@ impl SettingsWindow {
         let menu_bar = &prefs::get(cx).menu_bar;
         let dock = cfg!(target_os = "macos").then(|| {
             row(
-                "Show in Dock",
-                Some("When off, Quotio is only in the menu bar.".into()),
+                tr("Show in Dock", "在程序坞显示"),
+                Some(
+                    tr(
+                        "When off, Quotio is only in the menu bar.",
+                        "关闭后，Quotio 仅在菜单栏中显示。",
+                    )
+                    .into(),
+                ),
                 toggle(
                     "show-in-dock",
                     menu_bar.show_in_dock || !menu_bar.show_icon,
@@ -98,16 +109,31 @@ impl SettingsWindow {
             )
         });
 
-        // ponytail: one option until the app is localized; add locales to this list then.
+        use crate::i18n::Language;
         let language = row(
-            "Language",
+            tr("Language", "语言"),
             None,
             select(
                 "language",
-                vec![((), "English".to_owned())],
-                &(),
+                vec![
+                    (
+                        Language::System,
+                        tr("System default", "跟随系统").to_owned(),
+                    ),
+                    (Language::SimplifiedChinese, "简体中文".to_owned()),
+                    (Language::English, "English".to_owned()),
+                ],
+                &prefs::get(cx).language,
                 true,
-                |_, _, _| {},
+                cx.listener(|this, language: &Language, window, cx| {
+                    prefs::update(cx, |prefs| prefs.language = *language);
+                    crate::i18n::set(*language);
+                    this.search.update(cx, |input, cx| {
+                        input.set_placeholder(tr("Search accounts", "搜索账号"), window, cx);
+                    });
+                    this.redraw_quota(cx);
+                    cx.refresh_windows();
+                }),
             ),
             &p,
         );
@@ -116,21 +142,28 @@ impl SettingsWindow {
             .as_ref()
             .and_then(|s| s["refresh_interval"].as_u64())
             .unwrap_or(60);
-        let mut options: Vec<(u64, String)> = INTERVALS
+        let mut options: Vec<(u64, String)> = intervals()
             .iter()
             .map(|(seconds, label)| (*seconds, (*label).to_owned()))
             .collect();
         // A value set in the config file by hand still shows as itself.
         if !options.iter().any(|(seconds, _)| *seconds == interval) {
-            options.push((interval, format!("Every {interval} seconds")));
+            options.push((
+                interval,
+                tr_format!("Every {interval} seconds", "每 {interval} 秒"),
+            ));
         }
         let refresh_fixed = fixed("refresh_interval");
         let auto_refresh = row(
-            "Auto-refresh",
+            tr("Auto-refresh", "自动刷新"),
             Some(if refresh_fixed && settings.is_some() {
-                "Set by a command-line option.".into()
+                tr("Set by a command-line option.", "已由命令行选项指定。").into()
             } else {
-                "Choose Manual to refresh only when you ask.".into()
+                tr(
+                    "Choose Manual to refresh only when you ask.",
+                    "选择“手动”后，仅在点击刷新时更新。",
+                )
+                .into()
             }),
             select(
                 "refresh-interval",
@@ -149,8 +182,14 @@ impl SettingsWindow {
             .and_then(|s| s["automatically_discover_logins"].as_bool())
             .unwrap_or(true);
         let detect = row(
-            "Detect logins on launch",
-            Some("Finds Claude, Codex, Gemini and other CLI logins automatically.".into()),
+            tr("Detect logins on launch", "启动时检测登录状态"),
+            Some(
+                tr(
+                    "Finds supported CLI logins automatically.",
+                    "自动查找本机支持的命令行工具登录信息。",
+                )
+                .into(),
+            ),
             toggle(
                 "detect-logins",
                 discover,
@@ -164,15 +203,15 @@ impl SettingsWindow {
         );
 
         let scan = row(
-            "Scan now",
+            tr("Scan now", "立即扫描"),
             Some(self.last_scan().into()),
             button_with_icon(
                 "scan-all",
                 IconName::Search,
                 if self.scanning {
-                    "Scanning…"
+                    tr("Scanning…", "正在扫描…")
                 } else {
-                    "Scan all providers"
+                    tr("Scan all providers", "扫描所有服务商")
                 },
                 ButtonKind::Secondary,
                 &p,
@@ -183,14 +222,18 @@ impl SettingsWindow {
         );
 
         page(
-            "General",
-            "Startup, language, appearance and how often quota refreshes.",
+            tr("General", "通用"),
+            tr(
+                "Startup, language, appearance and how often quota refreshes.",
+                "设置启动方式、语言、外观和额度刷新频率。",
+            ),
             &p,
         )
         .child(section(
-            "Startup",
-            format!(
+            tr("Startup", "启动"),
+            tr_format!(
                 "How Quotio starts and where it lives on {}.",
+                "设置 Quotio 在{}上的启动和显示方式。",
                 this_computer()
             ),
             rows(
@@ -204,15 +247,20 @@ impl SettingsWindow {
             &p,
         ))
         .child(section(
-            "Appearance",
-            format!("System follows {}’s appearance.", this_computer()),
+            tr("Appearance", "外观"),
+            tr_format!(
+                "System follows {}’s appearance.",
+                "选择“跟随系统”后，外观将跟随{}设置。",
+                this_computer()
+            ),
             self.theme_options(&p, cx),
             &p,
         ))
         .child(section(
-            "Refresh & logins",
-            format!(
+            tr("Refresh & logins", "刷新与登录"),
+            tr_format!(
                 "How often quota updates, and whether Quotio looks for logins already on {}.",
+                "设置额度刷新频率，并选择是否自动查找{}上的登录信息。",
                 this_computer()
             ),
             rows([auto_refresh, detect, scan], &p),
@@ -269,15 +317,27 @@ impl SettingsWindow {
         div()
             .flex()
             .gap(px(12.))
-            .child(option(Appearance::System, IconName::Monitor, "System"))
-            .child(option(Appearance::Light, IconName::Sun, "Light"))
-            .child(option(Appearance::Dark, IconName::Moon, "Dark"))
+            .child(option(
+                Appearance::System,
+                IconName::Monitor,
+                tr("System", "跟随系统"),
+            ))
+            .child(option(
+                Appearance::Light,
+                IconName::Sun,
+                tr("Light", "浅色"),
+            ))
+            .child(option(Appearance::Dark, IconName::Moon, tr("Dark", "深色")))
     }
 
     /// "Last scan found 4 logins · 10 min ago", from `GET /v2/discovery`.
     fn last_scan(&self) -> String {
         let Some(report) = &self.discovery else {
-            return "Look for logins from provider apps and CLIs.".into();
+            return tr(
+                "Look for logins from provider apps and CLIs.",
+                "查找服务商应用和命令行工具中的登录信息。",
+            )
+            .into();
         };
         let last = report["scans"]
             .as_array()
@@ -289,12 +349,21 @@ impl SettingsWindow {
             })
             .max();
         let Some(last) = last else {
-            return "Quotio has not looked for logins yet.".into();
+            return tr(
+                "Quotio has not looked for logins yet.",
+                "Quotio 尚未扫描登录信息。",
+            )
+            .into();
         };
         let found = report["known_sources"].as_array().map_or(0, Vec::len);
-        let logins = if found == 1 { "login" } else { "logins" };
-        format!(
+        let logins = if found == 1 {
+            tr("login", "个登录账号")
+        } else {
+            tr("logins", "个登录账号")
+        };
+        tr_format!(
             "Last scan found {found} {logins} · {}",
+            "上次扫描发现 {found} {logins} · {}",
             ago_phrase(OffsetDateTime::now_utc() - last)
         )
     }
@@ -319,9 +388,10 @@ impl SettingsWindow {
                 this.load_host_settings(cx);
                 let notification = match result {
                     Ok(report) => Notification::success(scan_summary(&report)),
-                    Err(error) => {
-                        Notification::error(format!("Couldn’t scan for logins: {error:#}."))
-                    }
+                    Err(error) => Notification::error(tr_format!(
+                        "Couldn’t scan for logins: {error:#}.",
+                        "无法扫描登录信息（{error:#}）。"
+                    )),
                 };
                 window.push_notification(notification, cx);
                 cx.notify();
@@ -364,14 +434,12 @@ fn welcome_guide(p: &Palette, cx: &mut Context<SettingsWindow>) -> impl IntoElem
                         .text_size(px(14.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(p.text_strong)
-                        .child("Welcome guide"),
+                        .child(tr("Welcome guide", "欢迎指南")),
                 )
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(p.text_sub)
-                        .child("Walk through connecting providers and granting access again."),
-                ),
+                .child(div().text_size(px(12.)).text_color(p.text_sub).child(tr(
+                    "Walk through connecting providers and granting access again.",
+                    "再次查看连接服务商和授权访问的步骤。",
+                ))),
         )
         .child(
             div()
@@ -382,7 +450,7 @@ fn welcome_guide(p: &Palette, cx: &mut Context<SettingsWindow>) -> impl IntoElem
                 .text_color(p.text_strong)
                 .underline()
                 .cursor_pointer()
-                .child("Show guide")
+                .child(tr("Show guide", "查看指南"))
                 .on_click(cx.listener(|this, _, window, cx| this.connect(None, window, cx))),
         )
 }

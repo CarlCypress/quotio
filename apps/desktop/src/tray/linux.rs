@@ -1,6 +1,7 @@
 //! StatusNotifierItem over D-Bus (KDE, GNOME with the AppIndicator extension, XFCE,
 //! Cinnamon, wlroots bars). Uses ksni rather than libappindicator, which needs a GTK
 //! main loop that GPUI does not run.
+use crate::i18n::tr;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
@@ -62,11 +63,11 @@ impl ksni::Tray for Item {
             .into()
         };
         vec![
-            item("Show Quota", TrayEvent::Activate(None)),
-            item("Refresh", TrayEvent::Refresh),
-            item("Open Quotio…", TrayEvent::OpenSettings),
+            item(tr("Show Quota", "查看额度"), TrayEvent::Activate(None)),
+            item(tr("Refresh", "刷新"), TrayEvent::Refresh),
+            item(tr("Open Quotio…", "打开 Quotio…"), TrayEvent::OpenSettings),
             MenuItem::Separator,
-            item("Quit Quotio", TrayEvent::Quit),
+            item(tr("Quit Quotio", "退出 Quotio"), TrayEvent::Quit),
         ]
     }
 }

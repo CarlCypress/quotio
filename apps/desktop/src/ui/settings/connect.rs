@@ -19,6 +19,7 @@ use serde_json::{Map, Value, json};
 
 use crate::catalog::{Provider, ProviderList, SettingField};
 use crate::host::{HostClient, HostError, Method};
+use crate::i18n::{tr, zh};
 use crate::store::QuotaStore;
 use crate::theme::{Palette, palette};
 use crate::ui::{ButtonKind, button, field, icon, note, provider_logo, text_field};
@@ -33,6 +34,19 @@ pub fn load_catalog(host: Arc<dyn HostClient>) -> impl Future<Output = Result<Ve
             .into_iter()
             .filter(Provider::connectable)
             .collect();
+        // The official Windows CLI works independently of the host's providers.
+        if cfg!(windows)
+            && !providers
+                .iter()
+                .any(|p| p.id == crate::antigravity::PROVIDER_ID)
+        {
+            providers.push(Provider {
+                id: crate::antigravity::PROVIDER_ID.into(),
+                display_name: "Antigravity".into(),
+                actions: Vec::new(),
+                capabilities: Default::default(),
+            });
+        }
         providers.sort_by_key(|p| p.display_name.to_lowercase());
         Ok(providers)
     }
@@ -55,6 +69,7 @@ enum Choice {
 
 enum Step {
     Pick,
+    Google,
     Methods(Provider),
     ApiKey {
         provider: Provider,
@@ -109,7 +124,9 @@ impl ConnectFlow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search providers"));
+        let search = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(tr("Search providers", "搜索服务商"))
+        });
         let subscriptions = vec![cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
@@ -162,7 +179,14 @@ impl ConnectFlow {
                         }
                     }
                     Err(error) => {
-                        this.error = Some(format!("Couldn’t load providers: {error:#}.").into())
+                        this.error = Some(
+                            (if zh() {
+                                format!("无法加载服务商（{error:#}）。")
+                            } else {
+                                format!("Couldn’t load providers: {error:#}.")
+                            })
+                            .into(),
+                        )
                     }
                 }
                 cx.notify();
@@ -173,6 +197,10 @@ impl ConnectFlow {
 
     /// Go to the provider's methods, or straight to the only one it has.
     fn choose(&mut self, provider: Provider, window: &mut Window, cx: &mut Context<Self>) {
+        if cfg!(windows) && provider.id == crate::antigravity::PROVIDER_ID {
+            self.go(Step::Google, cx);
+            return;
+        }
         let methods = [
             provider.browser_sign_in(),
             provider.api_key(),
@@ -203,7 +231,7 @@ impl ConnectFlow {
     fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let provider = match &self.step {
             Step::Pick => return,
-            Step::Methods(_) => None,
+            Step::Methods(_) | Step::Google => None,
             Step::ApiKey { provider, .. }
             | Step::Folder { provider, .. }
             | Step::Browser { provider, .. }
@@ -283,14 +311,134 @@ impl ConnectFlow {
 
     // MARK: steps
 
+    fn connect_google(&mut self, via_browser: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.working {
+            return;
+        }
+        if !crate::agy::installed() {
+            cx.open_url(crate::antigravity::INSTALL_URL);
+            self.error = Some(crate::antigravity::error_text(crate::agy::Error::Missing).into());
+            cx.notify();
+            return;
+        }
+        self.working = true;
+        self.error = None;
+        cx.notify();
+        let request = crate::antigravity::Request::start(via_browser, cx);
+        self.poll = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = request.wait().await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if !matches!(this.step, Step::Google) {
+                    return;
+                }
+                this.working = false;
+                match result {
+                    Ok(report) => {
+                        this.store
+                            .update(cx, |store, cx| store.connect_google(report, cx));
+                        this.finish(
+                            tr(
+                                "Antigravity quota connected.",
+                                "已绑定 Antigravity，额度已更新。",
+                            )
+                            .into(),
+                            window,
+                            cx,
+                        );
+                    }
+                    Err(e) => this.error = Some(crate::antigravity::error_text(e).into()),
+                }
+                cx.notify();
+            });
+        }));
+    }
+
+    fn google(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let mut view = div().flex().flex_col().gap(px(14.)).child(self.header(
+            "Google Antigravity".into(),
+            tr("Quotio follows the active account in Google's official Antigravity CLI. Google handles sign-in and keeps your credentials.",
+               "Quotio 跟踪 Google 官方 Antigravity CLI 当前登录的账号。登录授权和凭据均由 Google 管理。").into(), p));
+        if !cx.global::<crate::antigravity::Runtime>().live {
+            return view
+                .child(note(
+                    tr(
+                        "Open the normal app to sign in.",
+                        "演示模式不支持登录，请正常启动应用。",
+                    ),
+                    p.text_sub,
+                ))
+                .into_any_element();
+        }
+        if self.working {
+            return view.child(note(tr("Waiting for Antigravity. If a browser opens, finish Google sign-in there. Go back to cancel.",
+                "正在等待 Antigravity 返回额度。若浏览器已打开，请完成 Google 授权。点击返回可取消。"),p.text_sub)).into_any_element();
+        }
+        if !crate::agy::installed() {
+            view = view.child(note(
+                tr(
+                    "Install Antigravity CLI 1.5.22 or later, then retry.",
+                    "需要先安装 Antigravity CLI 1.5.22 或更新版本，安装后可重试。",
+                ),
+                p.text_sub,
+            ));
+        }
+        view.child(
+            div()
+                .flex()
+                .flex_col()
+                .rounded(px(14.))
+                .border_1()
+                .border_color(p.stroke_soft)
+                .child(
+                    option_row(
+                        "agy-login",
+                        provider_logo("antigravity", 19., None, p),
+                        tr("Sign in with Google", "使用 Google 账号登录").into(),
+                        tr(
+                            "Open the official sign-in flow in your browser",
+                            "在默认浏览器中打开 Google 授权页面",
+                        )
+                        .into(),
+                        false,
+                        p,
+                    )
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.connect_google(true, window, cx)),
+                    ),
+                )
+                .child(
+                    option_row(
+                        "agy-current",
+                        icon(IconName::RefreshCw, 17., p.text_sub),
+                        tr("Use current Antigravity account", "使用当前已登录的账号").into(),
+                        tr(
+                            "Fetch quota without signing in again",
+                            "直接读取当前 Antigravity 额度，无需再次登录",
+                        )
+                        .into(),
+                        true,
+                        p,
+                    )
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.connect_google(false, window, cx)),
+                    ),
+                ),
+        )
+        .into_any_element()
+    }
+
     fn api_key(&mut self, provider: Provider, window: &mut Window, cx: &mut Context<Self>) {
         let name = cx.new(|cx| {
-            InputState::new(window, cx).placeholder(format!("{} account", provider.display_name))
+            InputState::new(window, cx).placeholder(if zh() {
+                format!("{} 账号", provider.display_name)
+            } else {
+                format!("{} account", provider.display_name)
+            })
         });
         let key = cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
-                .placeholder("Paste the key")
+                .placeholder(tr("Paste the key", "粘贴密钥"))
         });
         let fields = provider
             .capabilities
@@ -329,7 +477,7 @@ impl ConnectFlow {
         let label = name.read(cx).value().trim().to_owned();
         let api_key = key.read(cx).value().trim().to_owned();
         if label.is_empty() || api_key.is_empty() {
-            self.error = Some("Enter a name and the key.".into());
+            self.error = Some(tr("Enter a name and the key.", "请输入账号名称和密钥。").into());
             cx.notify();
             return;
         }
@@ -343,7 +491,14 @@ impl ConnectFlow {
             .filter(|v| !v.is_empty());
             match (value, field.field_path.strip_prefix("settings.")) {
                 (None, _) if field.required => {
-                    self.error = Some(format!("Enter {}.", field_label(&field.name)).into());
+                    self.error = Some(
+                        (if zh() {
+                            format!("请输入{}。", field_label(&field.name))
+                        } else {
+                            format!("Enter {}.", field_label(&field.name))
+                        })
+                        .into(),
+                    );
                     cx.notify();
                     return;
                 }
@@ -364,7 +519,11 @@ impl ConnectFlow {
                 ensure_tracked(&host, &id).await?;
                 host.mutate(Method::POST, "/v2/accounts".into(), Some(body))
                     .await?;
-                Ok(format!("Added a {display} account."))
+                Ok(if zh() {
+                    format!("已添加 {display} 账号。")
+                } else {
+                    format!("Added a {display} account.")
+                })
             },
             window,
             cx,
@@ -377,7 +536,7 @@ impl ConnectFlow {
         };
         let kind = reference.kind.clone();
         let hint = format!("~/.{}-work", provider.id);
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder("Optional"));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(tr("Optional", "选填")));
         let folder = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
         folder.update(cx, |s, cx| s.focus_handle(cx).focus(window, cx));
         self.go(
@@ -407,7 +566,13 @@ impl ConnectFlow {
         };
         let dir = expand_home(folder.read(cx).value().trim());
         if dir.is_empty() {
-            self.error = Some("Enter the folder the CLI uses.".into());
+            self.error = Some(
+                tr(
+                    "Enter the folder the CLI uses.",
+                    "请输入命令行工具使用的文件夹。",
+                )
+                .into(),
+            );
             cx.notify();
             return;
         }
@@ -443,7 +608,7 @@ impl ConnectFlow {
                         other?;
                     }
                 }
-                Ok(format!("Added a {} login.", crate::providers::display_name(&id)))
+                Ok(if zh() { format!("已添加 {} 账号。", crate::providers::display_name(&id)) } else { format!("Added a {} login.", crate::providers::display_name(&id)) })
             }
             .await;
             let candidates = match &result {
@@ -485,13 +650,13 @@ impl ConnectFlow {
                         if let Step::Folder { candidates, .. } = &mut this.step {
                             *candidates = found;
                         }
-                        this.error = Some("This folder has several logins. Choose one.".into());
+                        this.error = Some(tr("This folder has several logins. Choose one.", "这个文件夹包含多个账号，请选择一个。").into());
                     }
                     (Err(error), _) if HostError::code(&error) == Some("account_not_found") => {
                         this.error = Some(
-                            format!(
+                            (if zh() { format!("此文件夹中没有 {display} 的登录信息。请先使用命令行工具在这里登录。") } else { format!(
                                 "No {display} login in this folder. Sign in with the CLI there first."
-                            )
+                            ) })
                             .into(),
                         );
                     }
@@ -544,7 +709,8 @@ impl ConnectFlow {
     }
 
     fn browser(&mut self, provider: Provider, window: &mut Window, cx: &mut Context<Self>) {
-        let code = cx.new(|cx| InputState::new(window, cx).placeholder("Paste the code"));
+        let code = cx
+            .new(|cx| InputState::new(window, cx).placeholder(tr("Paste the code", "粘贴授权码")));
         let host = self.host(cx);
         let id = provider.id.clone();
         self.go(
@@ -582,9 +748,12 @@ impl ConnectFlow {
         })
         .detach();
         self.poll = Some(cx.spawn_in(window, async move |this, cx| {
-            let started = started
-                .await
-                .unwrap_or_else(|_| Err(anyhow::anyhow!("the sign-in did not start")));
+            let started = started.await.unwrap_or_else(|_| {
+                Err(anyhow::anyhow!(
+                    "{}",
+                    tr("the sign-in did not start", "未能启动登录")
+                ))
+            });
             let Ok(Some(mut session)) = this.update(cx, |this, cx| {
                 this.working = false;
                 cx.notify();
@@ -626,13 +795,23 @@ impl ConnectFlow {
             let _ = this.update_in(cx, |this, window, cx| {
                 match session.status.as_str() {
                     "completed" => this.finish(
-                        format!("Signed in to {}.", crate::providers::display_name(&id)),
+                        if zh() {
+                            format!("已登录 {}。", crate::providers::display_name(&id))
+                        } else {
+                            format!("Signed in to {}.", crate::providers::display_name(&id))
+                        },
                         window,
                         cx,
                     ),
                     "cancelled" => {}
                     "expired" => {
-                        this.error = Some("The sign-in expired. Start again.".into());
+                        this.error = Some(
+                            tr(
+                                "The sign-in expired. Start again.",
+                                "登录已超时，请重新登录。",
+                            )
+                            .into(),
+                        );
                     }
                     _ => {
                         let error = HostError {
@@ -641,7 +820,9 @@ impl ConnectFlow {
                                 .clone()
                                 .unwrap_or_else(|| "oauth_failed".into()),
                         };
-                        this.error = Some(format!("{}.", capitalize(&error.to_string())).into());
+                        this.error = Some(
+                            format!("{}{}", capitalize(&error.to_string()), tr(".", "。")).into(),
+                        );
                     }
                 }
                 cx.notify();
@@ -713,8 +894,16 @@ impl ConnectFlow {
     }
 
     fn header_only(&self, title: String, p: &Palette) -> AnyElement {
-        self.header(title, "Your password goes only to the provider.".into(), p)
-            .into_any_element()
+        self.header(
+            title,
+            tr(
+                "Your password goes only to the provider.",
+                "密码只会提交给服务商。",
+            )
+            .into(),
+            p,
+        )
+        .into_any_element()
     }
 
     fn pick(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
@@ -727,6 +916,10 @@ impl ConnectFlow {
                 query.is_empty()
                     || provider.display_name.to_lowercase().contains(&query)
                     || provider.id.contains(&query)
+                    || (provider.id == crate::antigravity::PROVIDER_ID
+                        && ["google", "谷歌", "反重力"]
+                            .iter()
+                            .any(|alias| alias.contains(&query)))
             })
             .enumerate()
             .map(|(i, provider)| {
@@ -750,11 +943,17 @@ impl ConnectFlow {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .child(self.header(
-                "Add an account".into(),
-                "Sign-ins and keys stay on this computer.".into(),
-                p,
-            ))
+            .child(
+                self.header(
+                    tr("Add an account", "添加账号").into(),
+                    tr(
+                        "Sign-ins and keys stay on this computer.",
+                        "登录信息和密钥仅保存在本机。",
+                    )
+                    .into(),
+                    p,
+                ),
+            )
             .child(
                 div()
                     .h(px(36.))
@@ -788,9 +987,9 @@ impl ConnectFlow {
                                 .text_size(px(14.))
                                 .text_color(p.text_soft)
                                 .child(if self.catalog.is_none() {
-                                    "Loading providers…"
+                                    tr("Loading providers…", "正在加载服务商…")
                                 } else {
-                                    "No provider matches."
+                                    tr("No provider matches.", "未找到匹配的服务商。")
                                 }),
                         )
                     }),
@@ -822,8 +1021,12 @@ impl ConnectFlow {
             add(
                 "browser",
                 IconName::Globe,
-                "Sign in with your browser".into(),
-                format!("Opens {name}’s sign-in page."),
+                tr("Sign in with your browser", "使用浏览器登录").into(),
+                if zh() {
+                    format!("打开 {name} 登录页。")
+                } else {
+                    format!("Opens {name}’s sign-in page.")
+                },
                 Self::browser,
                 cx,
             );
@@ -832,8 +1035,12 @@ impl ConnectFlow {
             add(
                 "api-key",
                 IconName::KeyRound,
-                "Add an API key".into(),
-                format!("Uses a key from your {name} dashboard."),
+                tr("Add an API key", "添加 API 密钥").into(),
+                if zh() {
+                    format!("使用 {name} 控制台中的密钥。")
+                } else {
+                    format!("Uses a key from your {name} dashboard.")
+                },
                 Self::api_key,
                 cx,
             );
@@ -842,11 +1049,18 @@ impl ConnectFlow {
             add(
                 "folder",
                 IconName::Folder,
-                "Use another login folder".into(),
-                format!(
-                    "A folder set with {} for a second {name} login.",
-                    reference.config_dir_env.as_deref().unwrap_or("the CLI")
-                ),
+                tr("Use another login folder", "使用其他登录目录").into(),
+                if zh() {
+                    format!(
+                        "用 {} 指定的文件夹，用于登录另一个 {name} 账号。",
+                        reference.config_dir_env.as_deref().unwrap_or("命令行工具")
+                    )
+                } else {
+                    format!(
+                        "A folder set with {} for a second {name} login.",
+                        reference.config_dir_env.as_deref().unwrap_or("the CLI")
+                    )
+                },
                 Self::folder,
                 cx,
             );
@@ -855,8 +1069,12 @@ impl ConnectFlow {
             add(
                 "scan",
                 IconName::RefreshCw,
-                "Scan this computer".into(),
-                format!("Finds {name} logins your CLI already uses."),
+                tr("Scan this computer", "扫描本机").into(),
+                if zh() {
+                    format!("查找已在命令行工具中登录的 {name} 账号。")
+                } else {
+                    format!("Finds {name} logins your CLI already uses.")
+                },
                 Self::scan,
                 cx,
             );
@@ -865,11 +1083,21 @@ impl ConnectFlow {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .child(self.header(
-                format!("Connect {name}"),
-                "Choose how Quotio reads this account.".into(),
-                p,
-            ))
+            .child(
+                self.header(
+                    if zh() {
+                        format!("连接 {name}")
+                    } else {
+                        format!("Connect {name}")
+                    },
+                    tr(
+                        "Choose how Quotio reads this account.",
+                        "选择 Quotio 连接该账号的方式。",
+                    )
+                    .into(),
+                    p,
+                ),
+            )
             .child(
                 div()
                     .rounded(px(16.))
@@ -897,7 +1125,11 @@ impl ConnectFlow {
                 let label = if setting.required {
                     field_label(&setting.name)
                 } else {
-                    format!("{} (optional)", field_label(&setting.name))
+                    if zh() {
+                        format!("{}（选填）", field_label(&setting.name))
+                    } else {
+                        format!("{} (optional)", field_label(&setting.name))
+                    }
                 };
                 let control = match choice {
                     Choice::Text(input) => text_field(input, p).into_any_element(),
@@ -948,13 +1180,27 @@ impl ConnectFlow {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .child(self.header(
-                format!("Add a {} API key", provider.display_name),
-                "Quotio checks the key with the provider before saving it.".into(),
+            .child(
+                self.header(
+                    if zh() {
+                        format!("添加 {} API 密钥", provider.display_name)
+                    } else {
+                        format!("Add a {} API key", provider.display_name)
+                    },
+                    tr(
+                        "Quotio checks the key with the provider before saving it.",
+                        "保存前，Quotio 会向服务商验证密钥。",
+                    )
+                    .into(),
+                    p,
+                ),
+            )
+            .child(field(
+                tr("Account name", "账号名称"),
+                text_field(name, p),
                 p,
             ))
-            .child(field("Account name", text_field(name, p), p))
-            .child(field("API key", text_field(key, p), p))
+            .child(field(tr("API key", "API 密钥"), text_field(key, p), p))
             .children(extra)
             .into_any_element()
     }
@@ -979,14 +1225,14 @@ impl ConnectFlow {
             .flex_col()
             .gap(px(16.))
             .child(self.header(
-                format!("Use another {} login", provider.display_name),
-                format!(
+                if zh() { format!("使用其他 {} 账号", provider.display_name) } else { format!("Use another {} login", provider.display_name) },
+                if zh() { format!("选择通过 {env} 设置的文件夹。Quotio 仅读取登录信息，不做修改。") } else { format!(
                     "Point at the folder you set with {env}. Quotio reads the login there and never changes it."
-                ),
+                ) },
                 p,
             ))
-            .child(field("Login folder", text_field(folder, p), p))
-            .child(field("Display name", text_field(name, p), p))
+            .child(field(tr("Login folder", "登录目录"), text_field(folder, p), p))
+            .child(field(tr("Display name", "显示名称"), text_field(name, p), p))
             .when(!candidates.is_empty(), |s| {
                 s.child(
                     div()
@@ -999,7 +1245,7 @@ impl ConnectFlow {
                                 SharedString::from(format!("candidate-{i}")),
                                 icon(IconName::User, 18., p.text_sub),
                                 label.clone(),
-                                "Add this login".into(),
+                                tr("Add this login", "添加此账号").into(),
                                 i > 0,
                                 p,
                             )
@@ -1024,15 +1270,29 @@ impl ConnectFlow {
         let name = provider.display_name.clone();
         let body = match session {
             None if self.error.is_some() => {
-                return self.header_only(format!("Sign in to {name}"), p);
+                return self.header_only(
+                    if zh() {
+                        format!("登录 {name}")
+                    } else {
+                        format!("Sign in to {name}")
+                    },
+                    p,
+                );
             }
             None => div()
                 .text_size(px(14.))
                 .text_color(p.text_sub)
-                .child("Starting sign-in…")
+                .child(tr("Starting sign-in…", "正在启动登录…"))
                 .into_any_element(),
             Some(session) if !matches!(session.status.as_str(), "waiting" | "processing") => {
-                return self.header_only(format!("Sign in to {name}"), p);
+                return self.header_only(
+                    if zh() {
+                        format!("登录 {name}")
+                    } else {
+                        format!("Sign in to {name}")
+                    },
+                    p,
+                );
             }
             Some(session) => {
                 let url = session.url.clone();
@@ -1041,16 +1301,28 @@ impl ConnectFlow {
                     .flex()
                     .gap(px(8.))
                     .child(
-                        button("open-link", "Open sign-in page", ButtonKind::Primary, p)
-                            .on_click(move |_, _, cx| cx.open_url(&url)),
+                        button(
+                            "open-link",
+                            tr("Open sign-in page", "打开登录页"),
+                            ButtonKind::Primary,
+                            p,
+                        )
+                        .on_click(move |_, _, cx| cx.open_url(&url)),
                     )
                     .child(
-                        button("copy-link", "Copy link", ButtonKind::Secondary, p).on_click(
-                            move |_, window, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
-                                window.push_notification(Notification::info("Link copied."), cx);
-                            },
-                        ),
+                        button(
+                            "copy-link",
+                            tr("Copy link", "复制链接"),
+                            ButtonKind::Secondary,
+                            p,
+                        )
+                        .on_click(move |_, window, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
+                            window.push_notification(
+                                Notification::info(tr("Link copied.", "已复制链接。")),
+                                cx,
+                            );
+                        }),
                     );
                 let waiting = |text: String| {
                     div()
@@ -1074,7 +1346,7 @@ impl ConnectFlow {
                                 div()
                                     .text_size(px(14.))
                                     .text_color(p.text_sub)
-                                    .child("Enter this code on the page that opens:"),
+                                    .child(tr("Enter this code on the page that opens:", "请在打开的页面中输入下方代码。")),
                             )
                             .child(
                                 div()
@@ -1101,13 +1373,13 @@ impl ConnectFlow {
                                             copy_code.clone(),
                                         ));
                                         window.push_notification(
-                                            Notification::info("Code copied."),
+                                            Notification::info(tr("Code copied.", "已复制代码。")),
                                             cx,
                                         );
                                     }),
                             )
                             .child(link)
-                            .child(waiting(format!("Waiting for {name} to confirm…")))
+                            .child(waiting(if zh() { format!("等待 {name} 确认…") } else { format!("Waiting for {name} to confirm…") }))
                             .into_any_element()
                     }
                     "manual_code" => div()
@@ -1118,12 +1390,12 @@ impl ConnectFlow {
                             div()
                                 .text_size(px(14.))
                                 .text_color(p.text_sub)
-                                .child(format!(
+                                .child(if zh() { format!("在打开的页面中登录，然后粘贴 {name} 提供的授权码。") } else { format!(
                                     "Sign in on the page that opens, then paste the code {name} shows you."
-                                )),
+                                ) }),
                         )
                         .child(link)
-                        .child(field("Authorization code", text_field(code, p), p))
+                        .child(field(tr("Authorization code", "授权码"), text_field(code, p), p))
                         .into_any_element(),
                     _ => div()
                         .flex()
@@ -1133,12 +1405,12 @@ impl ConnectFlow {
                             div()
                                 .text_size(px(14.))
                                 .text_color(p.text_sub)
-                                .child(format!(
+                                .child(if zh() { format!("请在打开的页面中登录。{name} 跳转回来后，Quotio 会自动完成绑定。") } else { format!(
                                     "Sign in on the page that opens. Quotio finishes when {name} sends you back."
-                                )),
+                                ) }),
                         )
                         .child(link)
-                        .child(waiting("Waiting for the browser…".into()))
+                        .child(waiting(tr("Waiting for the browser…", "正在等待浏览器完成登录…").into()))
                         .into_any_element(),
                 }
             }
@@ -1147,11 +1419,21 @@ impl ConnectFlow {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .child(self.header(
-                format!("Sign in to {name}"),
-                "Your password goes only to the provider.".into(),
-                p,
-            ))
+            .child(
+                self.header(
+                    if zh() {
+                        format!("登录 {name}")
+                    } else {
+                        format!("Sign in to {name}")
+                    },
+                    tr(
+                        "Your password goes only to the provider.",
+                        "密码只会提交给服务商。",
+                    )
+                    .into(),
+                    p,
+                ),
+            )
             .child(body)
             .into_any_element()
     }
@@ -1161,18 +1443,28 @@ impl ConnectFlow {
             .flex()
             .flex_col()
             .gap(px(16.))
-            .child(self.header(
-                format!("Scan for {} logins", provider.display_name),
-                "Quotio looks where the CLI keeps its login. Nothing is uploaded.".into(),
-                p,
-            ))
+            .child(
+                self.header(
+                    if zh() {
+                        format!("查找 {} 登录信息", provider.display_name)
+                    } else {
+                        format!("Scan for {} logins", provider.display_name)
+                    },
+                    tr(
+                        "Quotio looks where the CLI keeps its login. Nothing is uploaded.",
+                        "Quotio 会在本机查找命令行工具的登录信息，扫描时不会上传数据。",
+                    )
+                    .into(),
+                    p,
+                ),
+            )
             .child(
                 div()
                     .text_size(px(14.))
                     .text_color(p.text_sub)
                     .child(match summary {
                         Some(summary) => summary.clone(),
-                        None if self.working => "Scanning…".into(),
+                        None if self.working => tr("Scanning…", "正在扫描…").into(),
                         None => String::new(),
                     }),
             )
@@ -1181,15 +1473,17 @@ impl ConnectFlow {
 
     fn footer(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let primary: Option<(&'static str, StepAction)> = match &self.step {
-            Step::ApiKey { .. } => Some(("Add account", Self::save_api_key)),
-            Step::Folder { .. } => Some(("Add login", |this, window, cx| {
-                this.save_folder(None, window, cx)
-            })),
+            Step::ApiKey { .. } => Some((tr("Add account", "添加账号"), Self::save_api_key)),
+            Step::Folder { .. } => {
+                Some((tr("Add login", "添加登录信息"), |this, window, cx| {
+                    this.save_folder(None, window, cx)
+                }))
+            }
             Step::Browser {
                 session: Some(session),
                 ..
             } if session.workflow == "manual_code" && session.status == "waiting" => {
-                Some(("Complete", Self::send_code))
+                Some((tr("Complete", "完成"), Self::send_code))
             }
             _ => None,
         };
@@ -1214,26 +1508,26 @@ impl ConnectFlow {
                         .text_size(px(14.))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(p.text_sub)
-                        .child("Back")
+                        .child(tr("Back", "返回"))
                         .on_click(cx.listener(|this, _, window, cx| this.back(window, cx))),
                 )
             })
             .child(div().flex_1())
             .when(retry, |s| {
                 s.child(
-                    button("retry", "Try again", ButtonKind::Primary, p).on_click(cx.listener(
-                        |this, _, window, cx| {
+                    button("retry", tr("Try again", "重试"), ButtonKind::Primary, p).on_click(
+                        cx.listener(|this, _, window, cx| {
                             if let Step::Browser { provider, .. } = &this.step {
                                 let provider = provider.clone();
                                 this.browser(provider, window, cx);
                             }
-                        },
-                    )),
+                        }),
+                    ),
                 )
             })
             .when(done, |s| {
                 s.child(
-                    button("done", "Done", ButtonKind::Primary, p)
+                    button("done", tr("Done", "完成"), ButtonKind::Primary, p)
                         .on_click(|_, window, cx| window.close_dialog(cx)),
                 )
             })
@@ -1256,6 +1550,7 @@ impl Render for ConnectFlow {
         let p = palette(cx).clone();
         let body = match &self.step {
             Step::Pick => self.pick(&p, cx),
+            Step::Google => self.google(&p, cx),
             Step::Methods(provider) => {
                 let provider = provider.clone();
                 self.methods(&provider, &p, cx)
@@ -1331,21 +1626,40 @@ fn option_row(
 }
 
 fn methods_summary(provider: &Provider) -> String {
+    if cfg!(windows) && provider.id == crate::antigravity::PROVIDER_ID {
+        return tr(
+            "Google browser sign-in · Antigravity CLI",
+            "Google 浏览器登录 · 自动查询反重力额度",
+        )
+        .into();
+    }
     let mut ways = Vec::new();
     if provider.browser_sign_in() {
-        ways.push("Browser sign-in");
+        ways.push(tr("Browser sign-in", "浏览器登录"));
     }
     if provider.api_key() {
-        ways.push("API key");
+        ways.push(tr("API key", "API 密钥"));
     }
     if provider.local_login().is_some() || provider.scan() {
-        ways.push("CLI login");
+        ways.push(tr("CLI login", "命令行登录"));
     }
     ways.join(" · ")
 }
 
 /// `organization_id` → `Organization ID`.
 fn field_label(name: &str) -> String {
+    if zh() {
+        match name {
+            "region" => return "地区".to_owned(),
+            "organization" | "organization_id" => return "组织 ID".to_owned(),
+            "base_url" => return "基础网址".to_owned(),
+            "project" | "project_id" => return "项目 ID".to_owned(),
+            "resource_id" => return "资源 ID".to_owned(),
+            "domain" => return "域名".to_owned(),
+            "endpoint" => return "服务地址".to_owned(),
+            _ => {}
+        }
+    }
     name.split('_')
         .map(|word| match word {
             "id" => "ID".to_owned(),
@@ -1366,7 +1680,7 @@ fn capitalize(text: &str) -> String {
 }
 
 fn sentence(error: &anyhow::Error) -> String {
-    format!("{}.", capitalize(&format!("{error:#}")))
+    format!("{}{}", capitalize(&format!("{error:#}")), tr(".", "。"))
 }
 
 fn expand_home(path: &str) -> String {
@@ -1387,13 +1701,25 @@ pub(super) fn scan_summary(report: &Value) -> String {
     let registered = count(&report["registered"]);
     let failures = count(&report["failures"]);
     let found = match registered {
-        0 => "No new logins found.".to_owned(),
-        1 => "Added 1 login.".to_owned(),
-        n => format!("Added {n} logins."),
+        0 => tr("No new logins found.", "未发现新账号。").to_owned(),
+        1 => tr("Added 1 login.", "已添加 1 个账号。").to_owned(),
+        n => {
+            if zh() {
+                format!("已添加 {n} 个账号。")
+            } else {
+                format!("Added {n} logins.")
+            }
+        }
     };
     match failures {
         0 => found,
-        n => format!("{found} {n} could not be read."),
+        n => {
+            if zh() {
+                format!("{found}有 {n} 个账号无法读取。")
+            } else {
+                format!("{found} {n} could not be read.")
+            }
+        }
     }
 }
 
@@ -1422,7 +1748,7 @@ async fn ensure_tracked(host: &Arc<dyn HostClient>, provider: &str) -> Result<()
     }
     let revision = settings["revision"]
         .as_str()
-        .context("settings without revision")?;
+        .context(tr("settings without revision", "设置中缺少版本号"))?;
     host.call(
         Method::PATCH,
         "/v2/settings".into(),

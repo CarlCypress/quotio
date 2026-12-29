@@ -11,6 +11,9 @@ use crate::theme::Appearance;
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
+    /// Track the active Google account via the official Antigravity CLI.
+    pub track_antigravity: bool,
+    pub language: crate::i18n::Language,
     pub appearance: Appearance,
     pub quota_display: QuotaDisplay,
     pub tray_icon: TrayIcon,

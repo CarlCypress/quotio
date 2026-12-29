@@ -1,6 +1,7 @@
 //! About page, from the Wonder artboard "Page - Quotio About And Updates". The
 //! Windows and Linux builds update themselves; elsewhere Updates points to the
 //! releases page.
+use crate::i18n::{tr, tr_format};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::notification::Notification;
@@ -80,7 +81,10 @@ impl SettingsWindow {
                             .gap(px(6.))
                             .text_size(px(14.))
                             .text_color(p.text_sub)
-                            .child(format!("Version {version} · desktop preview"))
+                            .child(tr_format!(
+                                "Version {version} · desktop preview",
+                                "版本 {version} · 桌面预览版"
+                            ))
                             .child(
                                 div()
                                     .id("copy-version")
@@ -91,7 +95,10 @@ impl SettingsWindow {
                                             version.to_owned(),
                                         ));
                                         window.push_notification(
-                                            Notification::info("Version copied."),
+                                            Notification::info(tr(
+                                                "Version copied.",
+                                                "已复制版本号。",
+                                            )),
                                             cx,
                                         );
                                     }),
@@ -101,8 +108,9 @@ impl SettingsWindow {
                         div()
                             .text_size(px(12.))
                             .text_color(p.text_soft)
-                            .child(format!(
+                            .child(tr_format!(
                                 "Quota for every AI coding tool, in your {}.",
+                                "在{}中查看各款 AI 编程工具的额度。",
                                 tray_name()
                             )),
                     ),
@@ -110,11 +118,11 @@ impl SettingsWindow {
 
         let (updates_help, updates) = if cfg!(feature = "preview") {
             (
-                "This Preview uses manual updates only.".into(),
+                tr("This Preview uses manual updates only.", "此预览版仅支持手动更新。").into(),
                 rows([row(
-                    "Install a newer Preview",
-                    Some("Quit Quotio, keep your data, then replace the app with a verified Preview package. Keep the previous package for recovery.".into()),
-                    div().text_size(px(13.)).text_color(p.text_sub).child("Manual"),
+                    tr("Install a newer Preview", "安装新版预览版"),
+                    Some(tr("Quit Quotio, keep your data, then replace the app with a verified Preview package. Keep the previous package for recovery.", "请先退出 Quotio，保留用户数据，再使用已验证的新版本替换应用。建议保留旧安装包以便恢复。").into()),
+                    div().text_size(px(13.)).text_color(p.text_sub).child(tr("Manual", "手动")),
                     &p,
                 )], &p),
             )
@@ -122,12 +130,18 @@ impl SettingsWindow {
             self.updates(&p, cx)
         } else {
             let releases = row(
-                "Latest release",
-                Some("See what’s new and download the newest build.".into()),
+                tr("Latest release", "最新版本"),
+                Some(
+                    tr(
+                        "See what’s new and download the newest build.",
+                        "浏览更新内容并下载最新版本。",
+                    )
+                    .into(),
+                ),
                 button_with_icon(
                     "releases",
                     IconName::ExternalLink,
-                    "Open releases",
+                    tr("Open releases", "查看发布页"),
                     ButtonKind::Secondary,
                     &p,
                 )
@@ -137,7 +151,11 @@ impl SettingsWindow {
             (
                 match updater::state(cx) {
                     State::Failed(error) => error.clone().into(),
-                    _ => "This build has no configured automatic updater.".into(),
+                    _ => tr(
+                        "This build has no configured automatic updater.",
+                        "此版本未配置自动更新。",
+                    )
+                    .into(),
                 },
                 rows([releases], &p),
             )
@@ -148,7 +166,7 @@ impl SettingsWindow {
             .gap(px(12.))
             .child(link_card(
                 "Quotio",
-                "Source and issues",
+                tr("Source and issues", "源码与问题反馈"),
                 IconName::Github,
                 REPOSITORY,
                 &p,
@@ -156,15 +174,15 @@ impl SettingsWindow {
             .when(!cfg!(feature = "preview"), |s| {
                 s.child(link_card(
                     "CLIProxyAPI",
-                    "The local proxy",
+                    tr("The local proxy", "本地代理"),
                     IconName::Github,
                     PROXY,
                     &p,
                 ))
             })
             .child(link_card(
-                "Support Quotio",
-                "Sponsor development",
+                tr("Support Quotio", "支持 Quotio"),
+                tr("Sponsor development", "赞助开发"),
                 IconName::Heart,
                 SPONSORS,
                 &p,
@@ -175,8 +193,16 @@ impl SettingsWindow {
             .flex_col()
             .gap(px(24.))
             .child(hero)
-            .child(section("Updates", updates_help, updates, &p))
-            .child(section("Project", "Quotio is open source.", links, &p).border_b_0())
+            .child(section(tr("Updates", "更新"), updates_help, updates, &p))
+            .child(
+                section(
+                    tr("Project", "项目"),
+                    tr("Quotio is open source.", "Quotio 是开源软件。"),
+                    links,
+                    &p,
+                )
+                .border_b_0(),
+            )
             .into_any_element()
     }
 }
@@ -186,16 +212,16 @@ impl SettingsWindow {
     fn updates(&self, p: &Palette, cx: &mut Context<Self>) -> (SharedString, Div) {
         let state = updater::state(cx).clone();
         let help: SharedString = match &state {
-            State::Checking => "Checking GitHub releases…".into(),
-            State::Installing => "Downloading and verifying the update…".into(),
+            State::Checking => tr("Checking GitHub releases…", "正在检查 GitHub 发布版本…").into(),
+            State::Installing => tr("Downloading and verifying the update…", "正在下载并验证更新…").into(),
             State::Failed(error) => error.clone().into(),
             _ => match updater::checked(cx) {
                 Some(at) if at.date_naive() == chrono::Local::now().date_naive() => {
-                    format!("Last checked today at {}.", at.format("%H:%M")).into()
+                    tr_format!("Last checked today at {}.", "上次检查时间为今天 {}。", at.format("%H:%M")).into()
                 }
-                Some(at) => format!("Last checked {}.", at.format("%b %-d at %H:%M")).into(),
-                None if updater::uses_sparkle(cx) => "Sparkle shows update progress and errors in its own window and installs verified app bundles.".into(),
-                None => "Quotio installs signed builds from GitHub releases.".into(),
+                Some(at) => tr_format!("Last checked {}.", "上次检查时间为 {}。", at.format(tr("%b %-d at %H:%M", "%-m 月 %-d 日 %H:%M"))).into(),
+                None if updater::uses_sparkle(cx) => tr("Sparkle shows update progress and errors in its own window and installs verified app bundles.", "Sparkle 会在独立窗口中显示更新进度和错误，并安装验证过的应用。").into(),
+                None => tr("Quotio installs signed builds from GitHub releases.", "Quotio 从 GitHub 发布页安装已签名的版本。").into(),
             },
         };
         let busy = matches!(state, State::Checking | State::Installing);
@@ -209,7 +235,7 @@ impl SettingsWindow {
             .font_weight(FontWeight::MEDIUM)
             .text_color(p.text_sub)
             .child(icon(IconName::RefreshCw, 14., p.text_sub))
-            .child("Check now")
+            .child(tr("Check now", "立即检查"))
             .map(|s| {
                 if busy {
                     s.opacity(0.5)
@@ -230,7 +256,7 @@ impl SettingsWindow {
                     .text_size(px(14.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(p.text_strong)
-                    .child("Check for updates automatically"),
+                    .child(tr("Check for updates automatically", "自动检查更新")),
             )
             .child(check_now)
             .child(toggle("auto-updates", auto, true, p, |on, _, cx| {
@@ -303,20 +329,27 @@ fn ready_card(release: updater::Release, p: &Palette) -> impl IntoElement {
                                 .text_size(px(14.))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text_strong)
-                                .child(format!("Quotio {} is ready", release.version)),
+                                .child(tr_format!(
+                                    "Quotio {} is ready",
+                                    "Quotio {} 已就绪",
+                                    release.version
+                                )),
                         )
                         .child(
                             div()
                                 .text_size(px(12.))
                                 .text_color(p.text_sub)
-                                .child(format!("{size} · Quotio relaunches to finish")),
+                                .child(tr_format!(
+                                    "{size} · Quotio relaunches to finish",
+                                    "{size} · 安装完成后将重新启动 Quotio"
+                                )),
                         ),
                 )
                 .child({
                     let release = release.clone();
                     button(
                         "install-update",
-                        "Install & relaunch",
+                        tr("Install & relaunch", "安装并重启"),
                         ButtonKind::Primary,
                         p,
                     )

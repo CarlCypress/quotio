@@ -1,6 +1,7 @@
 //! Self-update for the Windows and Linux builds. Releases tagged `desktop-v*` carry
 //! one executable per platform and its Ed25519 signature (`<asset>.sig`), made by
 //! `.github/workflows/desktop-release.yml`. macOS uses bundled Sparkle instead.
+use crate::i18n::{tr, tr_format};
 use std::{path::PathBuf, sync::OnceLock, time::Duration};
 
 use anyhow::{Context as _, Result, anyhow};
@@ -182,8 +183,17 @@ pub fn check(cx: &mut App) {
                 Ok(Some(release)) => {
                     cx.show_system_notification(SystemNotification {
                         tag: format!("update:{}", release.version).into(),
-                        title: format!("Quotio {} is available", release.version).into(),
-                        body: "Install it from Settings › About & Updates.".into(),
+                        title: tr_format!(
+                            "Quotio {} is available",
+                            "Quotio {} 已发布",
+                            release.version
+                        )
+                        .into(),
+                        body: tr(
+                            "Install it from Settings › About & Updates.",
+                            "请前往“设置 › 关于与更新”安装。",
+                        )
+                        .into(),
                         actions: Vec::new(),
                     });
                     State::Available(release)
@@ -299,7 +309,12 @@ async fn download(http: reqwest::Client, release: Release) -> Result<Vec<u8>> {
 fn verify(binary: &[u8], signature: &[u8]) -> Result<()> {
     UnparsedPublicKey::new(&ED25519, PUBLIC_KEY)
         .verify(binary, signature)
-        .map_err(|_| anyhow!("The download's signature does not match; nothing was installed."))
+        .map_err(|_| {
+            anyhow!(tr(
+                "The download's signature does not match; nothing was installed.",
+                "下载文件的签名不匹配，已取消安装。"
+            ))
+        })
 }
 
 /// Put `binary` where the running executable is, keeping the old one beside it.

@@ -1,4 +1,5 @@
 //! Accounts page, built from the Wonder artboard "Page - Quotio Accounts".
+use crate::i18n::{tr, tr_format};
 use std::{cell::Cell, rc::Rc};
 
 use futures::future::BoxFuture;
@@ -64,9 +65,11 @@ impl SettingsWindow {
         let p = palette(cx).clone();
         let store = self.store.read(cx);
         let subtitle: SharedString = match (overview, &store.error) {
-            (_, Some(error)) => format!("Host unavailable: {error}").into(),
+            (_, Some(error)) => {
+                tr_format!("Host unavailable: {error}", "无法连接后台服务（{error}）").into()
+            }
             (Some(overview), None) => overview.status_line().into(),
-            (None, None) => "Loading…".into(),
+            (None, None) => tr("Loading…", "加载中…").into(),
         };
         let refreshing = store.refreshing;
         let store_vault_locked = store.vault_locked;
@@ -83,7 +86,35 @@ impl SettingsWindow {
                     .gap(px(4.))
                     .text_size(px(14.))
                     .font_weight(FontWeight::MEDIUM)
-                    .child(div().text_color(p.text_strong).child("Accounts"))
+                    .child(
+                        div()
+                            .text_color(p.text_strong)
+                            .child(tr("Accounts", "账号"))
+                            .when(cfg!(windows), |s| {
+                                s.flex().flex_wrap().items_center().gap(px(8.)).child(
+                                    div()
+                                        .id("open-dashboard")
+                                        .flex_none()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(4.))
+                                        .px(px(6.))
+                                        .py(px(2.))
+                                        .rounded(px(6.))
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(p.bg_weak))
+                                        .text_size(px(12.))
+                                        .text_color(p.info)
+                                        .child(icon(IconName::PanelTop, 14., p.info))
+                                        .child(tr("Open dashboard", "打开看板"))
+                                        .on_click(|_, window, cx| {
+                                            window.defer(cx, |_, cx| {
+                                                crate::app::toggle_menu(None, cx)
+                                            })
+                                        }),
+                                )
+                            }),
+                    )
                     .child(div().text_color(p.text_soft).child(subtitle)),
             )
             .child(
@@ -108,7 +139,7 @@ impl SettingsWindow {
                 button_with_icon(
                     "refresh",
                     IconName::RefreshCw,
-                    "Refresh",
+                    tr("Refresh", "刷新"),
                     ButtonKind::Secondary,
                     &p,
                 )
@@ -121,7 +152,7 @@ impl SettingsWindow {
                 button_with_icon(
                     "add-account",
                     IconName::Plus,
-                    "Add account",
+                    tr("Add account", "添加账号"),
                     ButtonKind::Primary,
                     &p,
                 )
@@ -245,21 +276,22 @@ impl SettingsWindow {
                                     .text_size(px(14.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(p.text_strong)
-                                    .child(format!("Allow access to the {name} login")),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(p.text_sub)
-                                    .child(format!(
-                                        "Quotio found a {name} sign-in on this computer."
+                                    .child(tr_format!(
+                                        "Allow access to the {name} login",
+                                        "允许访问 {name} 的登录信息"
                                     )),
-                            ),
+                            )
+                            .child(div().text_size(px(12.)).text_color(p.text_sub).child(
+                                tr_format!(
+                                    "Quotio found a {name} sign-in on this computer.",
+                                    "Quotio 在本机发现了 {name} 的登录信息。"
+                                ),
+                            )),
                     )
                     .child(
                         button(
                             SharedString::from(format!("allow-{index}")),
-                            "Allow access",
+                            tr("Allow access", "允许访问"),
                             ButtonKind::Primary,
                             &p,
                         )
@@ -302,8 +334,12 @@ impl SettingsWindow {
                                 .text_color(p.text_sub)
                                 .child(alert_dot(p.away))
                                 .child(match attention_count {
-                                    1 => "1 thing needs your attention".to_owned(),
-                                    n => format!("{n} things need your attention"),
+                                    1 => tr("1 thing needs your attention", "有 1 项需要处理")
+                                        .to_owned(),
+                                    n => tr_format!(
+                                        "{n} things need your attention",
+                                        "有 {n} 项需要处理"
+                                    ),
                                 }),
                         )
                         .children(attention),
@@ -317,8 +353,9 @@ impl SettingsWindow {
                         .justify_center()
                         .text_size(px(14.))
                         .text_color(p.text_soft)
-                        .child(format!(
+                        .child(tr_format!(
                             "No provider or account matches “{}”.",
+                            "没有匹配“{}”的服务商或账号。",
                             query.trim()
                         )),
                 )
@@ -357,7 +394,7 @@ impl SettingsWindow {
                                     .text_size(px(14.))
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(p.text_sub)
-                                    .child("Connect another provider"),
+                                    .child(tr("Connect another provider", "连接其他服务商")),
                             )
                             .child(
                                 div()
@@ -402,11 +439,20 @@ impl SettingsWindow {
     /// The host stores accounts in an encrypted vault; until it opens, nothing loads.
     fn vault_banner(&self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         let help = if cfg!(target_os = "linux") {
-            "Quotio keeps sign-ins in your keyring. Unlock it, or set QUOTIO_VAULT_KEY_FILE."
+            tr(
+                "Quotio keeps sign-ins in your keyring. Unlock it, or set QUOTIO_VAULT_KEY_FILE.",
+                "Quotio 将登录信息保存在密钥环中。请解锁密钥环或设置 QUOTIO_VAULT_KEY_FILE。",
+            )
         } else if cfg!(windows) {
-            "Quotio keeps sign-ins in Windows Credential Manager."
+            tr(
+                "Quotio keeps sign-ins in Windows Credential Manager.",
+                "Quotio 使用 Windows 的用户凭据保护机制保存登录信息。",
+            )
         } else {
-            "Quotio keeps sign-ins in your Keychain."
+            tr(
+                "Quotio keeps sign-ins in your Keychain.",
+                "Quotio 将登录信息保存在钥匙串中。",
+            )
         };
         div()
             .flex()
@@ -439,52 +485,61 @@ impl SettingsWindow {
                             .text_size(px(14.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(p.text_strong)
-                            .child("Allow Quotio to open its account store"),
+                            .child(tr(
+                                "Allow Quotio to open its account store",
+                                "允许 Quotio 访问本地账号存储",
+                            )),
                     )
                     .child(div().text_size(px(12.)).text_color(p.text_sub).child(help)),
             )
             .child(
-                button("unlock-vault", "Grant access", ButtonKind::Primary, p).on_click(
-                    cx.listener(|this, _, window, cx| {
-                        let host = this.store.read(cx).host();
-                        let work = this.mutate(
-                            Method::POST,
-                            "/v2/account-vault/authorize".into(),
-                            Some(json!({})),
-                            cx,
-                        );
-                        cx.spawn_in(window, async move |this, cx| {
-                            // Granting can succeed while the keyring itself stays locked.
-                            let result = match work.await {
-                                Ok(_) => host.snapshot().await.map(|_| ()).map_err(|error| {
-                                    match HostError::code(&error) {
-                                        Some("credential_storage_unavailable") => anyhow::anyhow!(
-                                            "the keyring is still locked or missing"
-                                        ),
-                                        _ => error,
-                                    }
-                                }),
-                                Err(error) => Err(error),
-                            };
-                            let _ = this.update_in(cx, |this, window, cx| {
-                                // Accounts unlocked just now have no quota yet; fetch it.
-                                this.store.update(cx, |store, cx| match result {
-                                    Ok(()) => store.refresh(None, cx),
-                                    Err(_) => store.reload(cx),
-                                });
-                                if let Err(error) = result {
-                                    window.push_notification(
-                                        Notification::error(format!(
-                                            "Couldn’t open the account store: {error:#}."
-                                        )),
-                                        cx,
-                                    );
+                button(
+                    "unlock-vault",
+                    tr("Grant access", "授权访问"),
+                    ButtonKind::Primary,
+                    p,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    let host = this.store.read(cx).host();
+                    let work = this.mutate(
+                        Method::POST,
+                        "/v2/account-vault/authorize".into(),
+                        Some(json!({})),
+                        cx,
+                    );
+                    cx.spawn_in(window, async move |this, cx| {
+                        // Granting can succeed while the keyring itself stays locked.
+                        let result = match work.await {
+                            Ok(_) => host.snapshot().await.map(|_| ()).map_err(|error| {
+                                match HostError::code(&error) {
+                                    Some("credential_storage_unavailable") => anyhow::anyhow!(tr(
+                                        "the keyring is still locked or missing",
+                                        "密钥环仍处于锁定状态或不存在"
+                                    )),
+                                    _ => error,
                                 }
+                            }),
+                            Err(error) => Err(error),
+                        };
+                        let _ = this.update_in(cx, |this, window, cx| {
+                            // Accounts unlocked just now have no quota yet; fetch it.
+                            this.store.update(cx, |store, cx| match result {
+                                Ok(()) => store.refresh(None, cx),
+                                Err(_) => store.reload(cx),
                             });
-                        })
-                        .detach();
-                    }),
-                ),
+                            if let Err(error) = result {
+                                window.push_notification(
+                                    Notification::error(tr_format!(
+                                        "Couldn’t open the account store: {error:#}.",
+                                        "无法打开账号存储（{error:#}）。"
+                                    )),
+                                    cx,
+                                );
+                            }
+                        });
+                    })
+                    .detach();
+                })),
             )
     }
 
@@ -492,7 +547,11 @@ impl SettingsWindow {
     /// the ones with a browser sign-in or CLI login first.
     fn unconnected(&self, overview: Option<&Overview>) -> String {
         let Some(catalog) = &self.catalog else {
-            return "Browser sign-in, API keys and CLI logins".into();
+            return tr(
+                "Browser sign-in, API keys and CLI logins",
+                "浏览器登录、API 密钥和命令行登录",
+            )
+            .into();
         };
         let mut missing: Vec<&crate::catalog::Provider> = catalog
             .iter()
@@ -501,9 +560,18 @@ impl SettingsWindow {
         missing.sort_by_key(|p| !(p.browser_sign_in() || p.scan() || p.local_login().is_some()));
         let names: Vec<&str> = missing.iter().map(|p| p.display_name.as_str()).collect();
         match names.len() {
-            0 => "Add more accounts for any provider".into(),
+            0 => tr(
+                "Add more accounts for any provider",
+                "为任意服务商添加更多账号",
+            )
+            .into(),
             1..=4 => names.join(", "),
-            n => format!("{} and {} more", names[..4].join(", "), n - 4),
+            n => tr_format!(
+                "{} and {} more",
+                "{} 等，另有 {} 个服务商",
+                names[..4].join(", "),
+                n - 4
+            ),
         }
     }
 
@@ -575,11 +643,11 @@ impl SettingsWindow {
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(issue.title.clone()),
                         )
-                        .child(
-                            div()
-                                .text_color(p.text_sub)
-                                .child(format!("{} Refresh to try again.", issue.detail)),
-                        ),
+                        .child(div().text_color(p.text_sub).child(tr_format!(
+                            "{} Refresh to try again.",
+                            "{} 点击“刷新”重试。",
+                            issue.detail
+                        ))),
                 )
             })
             .when(count > 0, |s| {
@@ -676,7 +744,10 @@ impl SettingsWindow {
                         .flex_1()
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(p.text_sub)
-                        .child("Paused. Quota is not being refreshed."),
+                        .child(tr(
+                            "Paused. Quota is not being refreshed.",
+                            "已暂停，额度暂不更新。",
+                        )),
                 )
                 .when(account.allowed.set_enabled, |s| {
                     let target = account.clone();
@@ -686,7 +757,7 @@ impl SettingsWindow {
                             .cursor_pointer()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(p.text_strong)
-                            .child("Resume")
+                            .child(tr("Resume", "恢复"))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.set_enabled(&target, true, window, cx)
                             })),
@@ -733,7 +804,7 @@ impl SettingsWindow {
                 .flex_1()
                 .text_size(px(12.))
                 .text_color(p.text_soft)
-                .child("Waiting for the first refresh."),
+                .child(tr("Waiting for the first refresh.", "等待首次刷新。")),
             None => div()
                 .flex_1()
                 .grid()
@@ -758,21 +829,40 @@ impl SettingsWindow {
                     .flex()
                     .items_center()
                     .gap(px(4.))
-                    .child({
-                        let target = account.clone();
-                        div()
-                            .id(SharedString::from(format!("history-{}", account.id)))
-                            .size(px(28.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(8.))
-                            .bg(p.bg_weak)
-                            .cursor_pointer()
-                            .child(icon(IconName::ChartLine, 16., p.text_sub))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open_history(&target, window, cx)
-                            }))
+                    .when(account.id == crate::antigravity::ACCOUNT_ID, |s| {
+                        s.child(
+                            div()
+                                .id("ag-trends")
+                                .size(px(28.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(8.))
+                                .bg(p.bg_weak)
+                                .cursor_pointer()
+                                .child(icon(IconName::ChartLine, 16., p.text_sub))
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.show(super::Page::Trends(super::Source::Antigravity), cx)
+                                })),
+                        )
+                    })
+                    .when(account.id != crate::antigravity::ACCOUNT_ID, |s| {
+                        s.child({
+                            let target = account.clone();
+                            div()
+                                .id(SharedString::from(format!("history-{}", account.id)))
+                                .size(px(28.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(8.))
+                                .bg(p.bg_weak)
+                                .cursor_pointer()
+                                .child(icon(IconName::ChartLine, 16., p.text_sub))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.open_history(&target, window, cx)
+                                }))
+                        })
                     })
                     .child(self.account_menu(account, cx)),
             )
@@ -780,6 +870,19 @@ impl SettingsWindow {
     }
 
     pub(crate) fn open_history(
+        &mut self,
+        account: &AccountView,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if cfg!(windows) && account.provider_id == "codex" {
+            self.codex_detail(account, cx);
+            return;
+        }
+        self.quota_dialog(account, window, cx);
+    }
+
+    pub(super) fn quota_dialog(
         &mut self,
         account: &AccountView,
         window: &mut Window,
@@ -819,39 +922,57 @@ impl SettingsWindow {
                 };
                 let a = &account.allowed;
                 menu.item(
-                    item("Refresh", IconName::RefreshCw, Action::Refresh)
+                    item(tr("Refresh", "刷新"), IconName::RefreshCw, Action::Refresh)
                         .disabled(!account.enabled),
                 )
                 .when(a.rename, |m| {
-                    m.item(item("Rename…", IconName::Pencil, Action::Rename))
+                    m.item(item(
+                        tr("Rename…", "重命名…"),
+                        IconName::Pencil,
+                        Action::Rename,
+                    ))
                 })
                 .when(account.key_source.is_some(), |m| {
                     m.item(item(
-                        "Replace API key…",
+                        tr("Replace API key…", "更换 API 密钥…"),
                         IconName::KeyRound,
                         Action::ReplaceKey,
                     ))
                 })
                 .when(a.set_enabled && account.enabled, |m| {
-                    m.item(item("Pause", IconName::Pause, Action::Pause))
+                    m.item(item(tr("Pause", "暂停"), IconName::Pause, Action::Pause))
                 })
                 .when(a.set_enabled && !account.enabled, |m| {
-                    m.item(item("Resume", IconName::Play, Action::Resume))
+                    m.item(item(tr("Resume", "恢复"), IconName::Play, Action::Resume))
                 })
                 .when(cfg!(target_os = "macos"), |m| {
                     m.item(if in_menu_bar {
                         item(
-                            "Remove from menu bar",
+                            tr("Remove from menu bar", "从菜单栏移除"),
                             IconName::PinOff,
                             Action::HideFromMenuBar,
                         )
                     } else {
-                        item("Show in menu bar", IconName::Pin, Action::ShowInMenuBar)
+                        item(
+                            tr("Show in menu bar", "在菜单栏显示"),
+                            IconName::Pin,
+                            Action::ShowInMenuBar,
+                        )
                     })
                 })
+                .when(account.id == crate::antigravity::ACCOUNT_ID, |m| {
+                    m.item(item(
+                        tr("Google sign-in…", "Google 登录…"),
+                        IconName::ExternalLink,
+                        Action::Google,
+                    ))
+                })
                 .when(a.remove, |m| {
-                    m.separator()
-                        .item(item("Remove…", IconName::Trash, Action::Remove))
+                    m.separator().item(item(
+                        tr("Remove…", "移除…"),
+                        IconName::Trash,
+                        Action::Remove,
+                    ))
                 })
             })
     }
@@ -882,6 +1003,7 @@ impl SettingsWindow {
         cx: &mut Context<Self>,
     ) {
         match action {
+            Action::Google => self.connect(Some(crate::antigravity::PROVIDER_ID), window, cx),
             Action::Refresh => self.refresh_account(account, window, cx),
             Action::Rename => self.rename(account, window, cx),
             Action::ReplaceKey => self.replace_key(account, window, cx),
@@ -938,10 +1060,9 @@ impl SettingsWindow {
             let max = prefs::get(cx).menu_bar.max_items.clamp(1, 10);
             if ids.len() >= max as usize {
                 window.push_notification(
-                    Notification::warning(format!(
-                        "You can show up to {max} accounts in the menu bar. Raise the limit on the Menu Bar page."
+                    Notification::warning(tr_format!("You can show up to {max} accounts in the menu bar. Raise the limit on the Menu Bar page.", "菜单栏最多可显示 {max} 个账号。可在“菜单栏”设置中提高上限。"
                     ))
-                    .title("Menu bar is full"),
+                    .title(tr("Menu bar is full", "菜单栏已满")),
                     cx,
                 );
                 return;
@@ -980,7 +1101,10 @@ impl SettingsWindow {
                 this.store.update(cx, |store, cx| store.reload(cx));
                 if let Err(error) = result {
                     window.push_notification(
-                        Notification::error(format!("Couldn’t {what}: {error:#}.")),
+                        Notification::error(tr_format!(
+                            "Couldn’t {what}: {error:#}.",
+                            "无法{what}（{error:#}）。"
+                        )),
                         cx,
                     );
                 }
@@ -1006,6 +1130,10 @@ impl SettingsWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if account.id == crate::antigravity::ACCOUNT_ID {
+            self.store.update(cx, |store, cx| store.sync_google(cx));
+            return;
+        }
         let body = json!({
             "providers": [account.provider_id],
             "account_id": account.id,
@@ -1016,11 +1144,20 @@ impl SettingsWindow {
         let work = Box::pin(async move {
             let result = work.await?;
             if result["failures"].as_u64().unwrap_or(0) > 0 {
-                anyhow::bail!("the provider did not return quota");
+                anyhow::bail!(tr(
+                    "the provider did not return quota",
+                    "服务商没有返回额度信息"
+                ));
             }
             Ok(result)
         });
-        self.run(account, "refresh the account", work, window, cx);
+        self.run(
+            account,
+            tr("refresh the account", "刷新账号"),
+            work,
+            window,
+            cx,
+        );
     }
 
     fn set_enabled(
@@ -1037,9 +1174,9 @@ impl SettingsWindow {
             cx,
         );
         let what = if enabled {
-            "resume the account"
+            tr("resume the account", "恢复账号")
         } else {
-            "pause the account"
+            tr("pause the account", "暂停账号")
         };
         self.run(account, what, work, window, cx);
     }
@@ -1052,7 +1189,7 @@ impl SettingsWindow {
             Fix::Authorize(source) => {
                 let source = source.clone();
                 let work = self.authorize_source(&source, cx);
-                self.run(account, "grant access", work, window, cx);
+                self.run(account, tr("grant access", "授权访问"), work, window, cx);
             }
             Fix::UnlockVault => {
                 let host = self.store.read(cx).host();
@@ -1075,17 +1212,26 @@ impl SettingsWindow {
                         .await?;
                     if result["failures"].as_u64().unwrap_or(0) > 0 {
                         let hint = if cfg!(windows) {
-                            "check Windows Credential Manager"
+                            tr(
+                                "check Windows Credential Manager",
+                                "请检查 Windows 凭据管理器",
+                            )
                         } else if cfg!(target_os = "macos") {
-                            "allow Quotio in Keychain Access"
+                            tr(
+                                "allow Quotio in Keychain Access",
+                                "请在“钥匙串访问”中授权 Quotio",
+                            )
                         } else {
-                            "unlock your keyring"
+                            tr("unlock your keyring", "请解锁密钥环")
                         };
-                        anyhow::bail!("the saved sign-in is still locked; {hint}");
+                        anyhow::bail!(tr_format!(
+                            "the saved sign-in is still locked; {hint}",
+                            "已保存的登录信息仍处于锁定状态，{hint}"
+                        ));
                     }
                     Ok(result)
                 });
-                self.run(account, "grant access", work, window, cx);
+                self.run(account, tr("grant access", "授权访问"), work, window, cx);
             }
             Fix::SignIn => self.connect(Some(&account.provider_id), window, cx),
             Fix::ReplaceKey => self.replace_key(account, window, cx),
@@ -1101,7 +1247,8 @@ impl SettingsWindow {
         let snapshot_source = self.store.read(cx).source(source_id);
         let host = self.store.read(cx).host();
         Box::pin(async move {
-            let source = snapshot_source.ok_or_else(|| anyhow::anyhow!("the login is gone"))?;
+            let source = snapshot_source
+                .ok_or_else(|| anyhow::anyhow!(tr("the login is gone", "登录信息已失效")))?;
             let body = source_body(json!({
                 "kind": source.kind,
                 "location": source.location,
@@ -1131,7 +1278,10 @@ impl SettingsWindow {
                 this.load_host_settings(cx);
                 if let Err(error) = result {
                     window.push_notification(
-                        Notification::error(format!("Couldn’t allow access: {error}")),
+                        Notification::error(tr_format!(
+                            "Couldn’t allow access: {error}",
+                            "无法授权访问（{error}）"
+                        )),
                         cx,
                     );
                 }
@@ -1156,7 +1306,13 @@ impl SettingsWindow {
                             Some(json!({ "user_label": label })),
                             cx,
                         );
-                        this.run(&account, "rename the account", work, window, cx);
+                        this.run(
+                            &account,
+                            tr("rename the account", "重命名账号"),
+                            work,
+                            window,
+                            cx,
+                        );
                     });
                 },
             )
@@ -1181,15 +1337,15 @@ impl SettingsWindow {
             let (submit, save) = (submit.clone(), save.clone());
             dialog
                 .w(px(420.))
-                .title("Rename account")
-                .child(field("Name", text_field(&input, &p), &p))
+                .title(tr("Rename account", "重命名账号"))
+                .child(field(tr("Name", "名称"), text_field(&input, &p), &p))
                 .footer(
                     dialog_footer()
                         .when(has_label, |s| {
                             s.child(
                                 button(
                                     "use-provider-name",
-                                    "Use provider name",
+                                    tr("Use provider name", "使用服务商名称"),
                                     ButtonKind::Secondary,
                                     &p,
                                 )
@@ -1198,11 +1354,11 @@ impl SettingsWindow {
                             .child(div().flex_1())
                         })
                         .child(
-                            button("cancel", "Cancel", ButtonKind::Secondary, &p)
+                            button("cancel", tr("Cancel", "取消"), ButtonKind::Secondary, &p)
                                 .on_click(|_, window, cx| window.close_dialog(cx)),
                         )
                         .child(
-                            button("save", "Save", ButtonKind::Primary, &p)
+                            button("save", tr("Save", "保存"), ButtonKind::Primary, &p)
                                 .on_click(move |_, window, cx| save(window, cx)),
                         ),
                 )
@@ -1216,7 +1372,7 @@ impl SettingsWindow {
         let input = cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
-                .placeholder("Paste the new key")
+                .placeholder(tr("Paste the new key", "粘贴新密钥"))
         });
         let save: Save = {
             let (this, input, account) = (cx.entity().downgrade(), input.clone(), account.clone());
@@ -1233,16 +1389,27 @@ impl SettingsWindow {
                         Some(json!({ "api_key": key })),
                         cx,
                     );
-                    this.run(&account, "replace the key", work, window, cx);
+                    this.run(
+                        &account,
+                        tr("replace the key", "更换密钥"),
+                        work,
+                        window,
+                        cx,
+                    );
                 });
             })
         };
         self.submit_on_enter(&input, save.clone(), window, cx);
-        let title = format!(
+        let title = tr_format!(
             "Replace {} API key",
+            "更换 {} 的 API 密钥",
             providers::display_name(&account.provider_id)
         );
-        let label = format!("New key for {}", shown_name(&account.name, cx));
+        let label = tr_format!(
+            "New key for {}",
+            "{} 的新密钥",
+            shown_name(&account.name, cx)
+        );
         let first = Cell::new(true);
         window.open_dialog(cx, move |dialog, window, cx| {
             if first.replace(false) {
@@ -1257,12 +1424,17 @@ impl SettingsWindow {
                 .footer(
                     dialog_footer()
                         .child(
-                            button("cancel", "Cancel", ButtonKind::Secondary, &p)
+                            button("cancel", tr("Cancel", "取消"), ButtonKind::Secondary, &p)
                                 .on_click(|_, window, cx| window.close_dialog(cx)),
                         )
                         .child(
-                            button("save", "Replace key", ButtonKind::Primary, &p)
-                                .on_click(move |_, window, cx| save(window, cx)),
+                            button(
+                                "save",
+                                tr("Replace key", "更换密钥"),
+                                ButtonKind::Primary,
+                                &p,
+                            )
+                            .on_click(move |_, window, cx| save(window, cx)),
                         ),
                 )
         });
@@ -1302,33 +1474,43 @@ impl SettingsWindow {
             let (this, account) = (this.clone(), account.clone());
             dialog
                 .w(px(420.))
-                .title("Remove this account from Quotio?")
+                .title(tr("Remove this account from Quotio?", "从 Quotio 移除此账号？"))
                 .child(note(
-                    format!(
-                        "{} and its quota history will be removed. Sign-ins kept by {} itself are not touched.",
+                    if account.id == crate::antigravity::ACCOUNT_ID {
+                        tr(
+                            "Quotio will stop checking this account and clear its local quota history. You will stay signed in to Antigravity.",
+                            "Quotio 将停止查询并清除此账号的本地额度记录。你的 Google 账号会在 Antigravity 中保持登录。",
+                        ).to_owned()
+                    } else {
+                        tr_format!("{} and its quota history will be removed. Sign-ins kept by {} itself are not touched.", "将移除 {} 及其额度历史记录。{} 中的登录信息会保留。",
                         shown_name(&account.name, cx),
                         providers::display_name(&account.provider_id)
-                    ),
+                        )
+                    },
                     p.text_sub,
                 ).text_size(px(14.)))
                 .footer(
                     dialog_footer()
                         .child(
-                            button("cancel", "Cancel", ButtonKind::Secondary, &p)
+                            button("cancel", tr("Cancel", "取消"), ButtonKind::Secondary, &p)
                                 .on_click(|_, window, cx| window.close_dialog(cx)),
                         )
                         .child(
-                            button("remove", "Remove", ButtonKind::Danger, &p).on_click(
+                            button("remove", tr("Remove", "移除"), ButtonKind::Danger, &p).on_click(
                                 move |_, window, cx| {
                                     window.close_dialog(cx);
                                     let _ = this.update(cx, |this, cx| {
+                                        if account.id == crate::antigravity::ACCOUNT_ID {
+                                            this.store.update(cx, |store, cx| store.disconnect_google(cx));
+                                            return;
+                                        }
                                         let work = this.mutate(
                                             Method::DELETE,
                                             format!("/v2/accounts/{}", account.id),
                                             None,
                                             cx,
                                         );
-                                        this.run(&account, "remove the account", work, window, cx);
+                                        this.run(&account, tr("remove the account", "移除账号"), work, window, cx);
                                     });
                                 },
                             ),
@@ -1340,6 +1522,7 @@ impl SettingsWindow {
 
 #[derive(Clone, Copy)]
 enum Action {
+    Google,
     Refresh,
     Rename,
     ReplaceKey,

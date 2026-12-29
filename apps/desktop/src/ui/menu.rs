@@ -1,4 +1,5 @@
 //! Tray popup, built from the Wonder artboard "Menu Bar Quota Menu" (360 px wide).
+use crate::i18n::{tr, tr_format};
 use gpui_kit::assets::IconName;
 use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FocusHandle, FontWeight, Hsla,
@@ -85,20 +86,27 @@ impl QuotaMenu {
         let p = palette(cx).clone();
         let store = self.store.read(cx);
         let status: SharedString = match (overview, &store.error) {
-            (_, Some(error)) => format!("Host unavailable: {error}").into(),
+            (_, Some(error)) => {
+                tr_format!("Host unavailable: {error}", "无法连接后台服务（{error}）").into()
+            }
             (Some(overview), None) => match store.next_refresh {
                 Some(next) if next > store.now() => {
                     let wait = next - store.now();
                     let wait = if wait.whole_minutes() < 1 {
-                        "<1m".to_owned()
+                        tr("<1m", "不到 1 分钟").to_owned()
                     } else {
                         crate::model::compact_ago(wait)
                     };
-                    format!("{} · next in {wait}", overview.status_line()).into()
+                    tr_format!(
+                        "{} · next in {wait}",
+                        "{} · {wait}后刷新",
+                        overview.status_line()
+                    )
+                    .into()
                 }
                 _ => overview.status_line().into(),
             },
-            (None, None) => "Loading…".into(),
+            (None, None) => tr("Loading…", "加载中…").into(),
         };
         let refreshing = store.refreshing;
         div()
@@ -195,7 +203,7 @@ impl QuotaMenu {
             .border_color(p.stroke_soft)
             .child(chip(
                 "chip-all".into(),
-                "All".into(),
+                tr("All", "全部").into(),
                 &|color| icon(IconName::LayoutGrid, 13., color).into_any_element(),
                 None,
                 self.filter.is_none(),
@@ -318,22 +326,23 @@ impl QuotaMenu {
             .border_color(p.stroke_soft)
             .when(!cfg!(feature = "preview"), |s| {
                 s.child(
-                    item("pair-iphone", IconName::Smartphone, "Pair iPhone…", None).on_click(
-                        |_, window, cx| {
-                            window.remove_window();
-                            crate::app::open_settings_at(
-                                crate::ui::settings::Page::IphoneSharing,
-                                cx,
-                            );
-                        },
-                    ),
+                    item(
+                        "pair-iphone",
+                        IconName::Smartphone,
+                        tr("Pair iPhone…", "配对 iPhone…"),
+                        None,
+                    )
+                    .on_click(|_, window, cx| {
+                        window.remove_window();
+                        crate::app::open_settings_at(crate::ui::settings::Page::IphoneSharing, cx);
+                    }),
                 )
             })
             .child(
                 item(
                     "open-quotio",
                     IconName::Settings,
-                    "Open Quotio…",
+                    tr("Open Quotio…", "打开 Quotio…"),
                     Some(shortcut(",")),
                 )
                 .on_click(|_, window, cx| {
@@ -342,8 +351,13 @@ impl QuotaMenu {
                 }),
             )
             .child(
-                item("quit", IconName::Power, "Quit Quotio", Some(shortcut("q")))
-                    .on_click(|_, _, cx| crate::app::quit(cx)),
+                item(
+                    "quit",
+                    IconName::Power,
+                    tr("Quit Quotio", "退出 Quotio"),
+                    Some(shortcut("q")),
+                )
+                .on_click(|_, _, cx| crate::app::quit(cx)),
             )
     }
 }
@@ -413,7 +427,7 @@ impl Render for QuotaMenu {
                         .is_some_and(|d| frame.center().y > d.bounds().center().y)
                     {
                         let top = frame.bottom() - panel.size.height;
-                        crate::app::move_popup(window, point(frame.left(), top));
+                        crate::app::move_popup(window, point(frame.left(), top), cx);
                     }
                 }
             })
@@ -455,7 +469,10 @@ impl Render for QuotaMenu {
                                         .p(px(16.))
                                         .text_size(px(13.))
                                         .text_color(p.text_sub)
-                                        .child("No accounts yet. Open Quotio to add one."),
+                                        .child(tr(
+                                            "No accounts yet. Open Quotio to add one.",
+                                            "暂无账号。打开 Quotio 添加账号。",
+                                        )),
                                 )
                             }),
                     )
@@ -479,41 +496,53 @@ fn account_card(account: &AccountView, name: String, style: QuotaStyle, p: &Pale
         .cursor_pointer()
         .hover(|s| s.bg(p.bg_weak))
         // Like a submenu, hovering a card shows its limits over time beside the popup.
-        .when(account.issue.is_none(), |s| {
-            // Where the card was laid out, so the panel lines up with it.
-            let top = Rc::new(Cell::new(px(0.)));
-            let id = account.id.clone();
-            s.relative()
-                .child(
-                    canvas(
-                        {
-                            let top = top.clone();
-                            move |bounds, _, _| top.set(bounds.top())
-                        },
-                        |_, _, _, _| {},
+        .when(
+            account.issue.is_none() && account.id != crate::antigravity::ACCOUNT_ID,
+            |s| {
+                // Where the card was laid out, so the panel lines up with it.
+                let top = Rc::new(Cell::new(px(0.)));
+                let id = account.id.clone();
+                s.relative()
+                    .child(
+                        canvas(
+                            {
+                                let top = top.clone();
+                                move |bounds, _, _| top.set(bounds.top())
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
                     )
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full(),
-                )
-                .on_hover(move |hovered, window, cx| {
-                    if *hovered {
-                        let menu = window.bounds();
-                        crate::app::show_account_panel(
-                            id.clone(),
-                            menu,
-                            menu.top() + top.get(),
-                            cx,
-                        );
-                    }
-                })
-        })
+                    .on_hover(move |hovered, window, cx| {
+                        if *hovered {
+                            let menu = window.bounds();
+                            crate::app::show_account_panel(
+                                id.clone(),
+                                menu,
+                                menu.top() + top.get(),
+                                cx,
+                            );
+                        }
+                    })
+            },
+        )
         .on_click({
             // A card that needs fixing goes to Accounts; the rest open their history.
-            let target = account.issue.is_none().then(|| account.clone());
+            let target = (account.issue.is_none() && account.id != crate::antigravity::ACCOUNT_ID)
+                .then(|| account.clone());
+            let google = account.id == crate::antigravity::ACCOUNT_ID && account.issue.is_none();
             move |_, window, cx| {
                 window.remove_window();
+                if google {
+                    crate::app::open_settings_at(
+                        crate::ui::settings::Page::Trends(crate::ui::settings::Source::Antigravity),
+                        cx,
+                    );
+                    return;
+                }
                 match target.clone() {
                     Some(account) => crate::app::open_history(account, cx),
                     None => crate::app::open_settings(cx),
@@ -547,7 +576,7 @@ fn empties_note(metric: &MetricView, p: &Palette) -> Option<Div> {
             .text_size(px(11.))
             .font_weight(FontWeight::MEDIUM)
             .text_color(p.away)
-            .child(format!("Empties {empty}"))
+            .child(tr_format!("Empties {empty}", "预计{empty}用完"))
     })
 }
 
@@ -564,7 +593,13 @@ fn bar_row(metric: &MetricView, p: &Palette) -> impl IntoElement {
                 .gap(px(8.))
                 .child(
                     div()
-                        .w(px(88.))
+                        .w(px(
+                            if metric.id.starts_with("3p-") || metric.id.starts_with("gemini-") {
+                                133.
+                            } else {
+                                88.
+                            },
+                        ))
                         .flex_none()
                         .truncate()
                         .text_size(px(12.))
@@ -719,7 +754,7 @@ fn rings(metrics: &[MetricView], p: &Palette) -> AnyElement {
                             .text_size(px(11.))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(p.away)
-                            .child(format!("Empties {empty}")),
+                            .child(tr_format!("Empties {empty}", "预计{empty}用完")),
                     ),
             )
         })
@@ -731,9 +766,9 @@ fn gauge(metrics: &[MetricView], p: &Palette) -> AnyElement {
     let first = &metrics[0];
     let caption = match &first.reset {
         Some(reset) if reset.starts_with(|c: char| c.is_ascii_digit()) => {
-            format!("{} resets in", first.label)
+            tr_format!("{} resets in", "{}重置倒计时", first.label)
         }
-        Some(_) => format!("{} resets", first.label),
+        Some(_) => tr_format!("{} resets", "{}重置时间", first.label),
         None => first.label.clone(),
     };
     let note = empties_note(first, p).or_else(|| {
@@ -745,7 +780,11 @@ fn gauge(metrics: &[MetricView], p: &Palette) -> AnyElement {
                     .truncate()
                     .text_size(px(11.))
                     .text_color(p.text_soft)
-                    .child(format!("{} · lasts to reset", pace.rate(pace.used_per_day)))
+                    .child(tr_format!(
+                        "{} · lasts to reset",
+                        "{} · 可用至重置",
+                        pace.rate(pace.used_per_day)
+                    ))
             })
     });
     div()
@@ -1058,12 +1097,11 @@ pub(super) fn metric_row(metric: &MetricView, p: &Palette) -> impl IntoElement {
                         .pace
                         .filter(|pace| !pace.behind && pace.used_per_day > 0.),
                     |s, pace| {
-                        s.child(
-                            div().truncate().child(format!(
-                                "{} · lasts to reset",
-                                pace.rate(pace.used_per_day)
-                            )),
-                        )
+                        s.child(div().truncate().child(tr_format!(
+                            "{} · lasts to reset",
+                            "{} · 可用至重置",
+                            pace.rate(pace.used_per_day)
+                        )))
                     },
                 ),
         )
@@ -1162,7 +1200,11 @@ pub(super) fn burn_card(
     // Weekdays repeat inside a short window, so those read as clock times.
     let axis = |at: OffsetDateTime| {
         if pace.window >= Duration::days(2) {
-            weekday_time(at, offset)[..3].to_owned()
+            weekday_time(at, offset)
+                .split_whitespace()
+                .next()
+                .unwrap_or_default()
+                .to_owned()
         } else {
             let local = at.to_offset(offset);
             format!("{:02}:{:02}", local.hour(), local.minute())
@@ -1199,14 +1241,14 @@ pub(super) fn burn_card(
                 .top_0()
                 .right_0()
                 .text_color(p.info)
-                .child(format!("Reset {}", axis(pace.resets_at))),
+                .child(tr_format!("Reset {}", "{} 重置", axis(pace.resets_at))),
         )
         .when(
             inside(now_x) && empty_x.is_none_or(|e| (e - now_x).abs() > 0.12),
             |s| {
                 s.child(label(
                     now_x,
-                    "Now".into(),
+                    tr("Now", "现在").into(),
                     p.text_strong,
                     FontWeight::MEDIUM,
                 ))
@@ -1231,25 +1273,32 @@ pub(super) fn burn_card(
         weekday_time(pace.resets_at, offset)
     };
     let (lead, text) = if pace.behind {
-        let lead = format!("Using {}.", pace.rate(pace.used_per_day));
-        let text = format!(
+        let lead = tr_format!("Using {}.", "当前用量为{}。", pace.rate(pace.used_per_day));
+        let text = tr_format!(
             "{lead} To last until {until}, stay under {}. Estimated",
+            "{lead}如需用到 {until}，请控制在{}以内。预估",
             pace.rate(pace.budget_per_day)
         );
         (lead, text)
     } else {
-        let lead = format!("{}.", pace.rate(pace.used_per_day));
+        let lead = tr_format!("{}.", "{}。", pace.rate(pace.used_per_day));
         let left = pace.remaining_at_reset(now);
         let text = if left < 1. {
-            format!("{lead}  On pace to last until reset.")
+            tr_format!(
+                "{lead}  On pace to last until reset.",
+                "{lead}按当前用量可用至重置。"
+            )
         } else {
-            format!("{lead}  About {left:.0}% left at reset.")
+            tr_format!(
+                "{lead}  About {left:.0}% left at reset.",
+                "{lead}重置时预计还剩 {left:.0}%。"
+            )
         };
         (lead, text)
     };
     // The panel's legend already says the projection is estimated.
     let estimated = if pace.behind {
-        text.len() - "Estimated".len()..text.len()
+        text.len() - tr("Estimated", "预估").len()..text.len()
     } else {
         0..0
     };
@@ -1410,7 +1459,7 @@ fn compact_row(account: &AccountView, name: String, p: &Palette) -> AnyElement {
                         )
                         .when_some(binding.reset.clone(), |s, reset| {
                             let reset = if reset.starts_with(|c: char| c.is_ascii_digit()) {
-                                format!("in {reset}")
+                                tr_format!("in {reset}", "{reset}后")
                             } else {
                                 reset
                             };

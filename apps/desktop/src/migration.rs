@@ -1,4 +1,5 @@
 //! Local cutover choices and source-scoped pin restoration. No credential reads.
+use crate::i18n::tr;
 use anyhow::{Context as _, Result};
 use gpui_kit::{App, Global};
 use quotio::accounts::adopt::{Receipt, Source};
@@ -51,7 +52,7 @@ pub fn choose(include_isolated: bool, cx: &mut App) {
             .global::<Migration>()
             .source
             .as_ref()
-            .context("No signed Swift profile")?
+            .context(tr("No signed Swift profile", "未找到已签名的 Swift 版配置"))?
             .0
             .clone();
         let store = cx.global_mut::<crate::prefs::Store>();
@@ -79,23 +80,29 @@ pub fn choose(include_isolated: bool, cx: &mut App) {
 pub fn import_proxy(cx: &mut App) {
     let result = (|| -> Result<()> {
         if crate::proxy::running(cx) || crate::prefs::get(cx).proxy.auto_start {
-            anyhow::bail!("Stop the proxy and disable automatic start before importing");
+            anyhow::bail!(tr(
+                "Stop the proxy and disable automatic start before importing",
+                "请先停止代理并关闭自动启动，再导入设置"
+            ));
         }
         let source = &cx
             .global::<Migration>()
             .source
             .as_ref()
-            .context("No signed Swift profile")?
+            .context(tr("No signed Swift profile", "未找到已签名的 Swift 版配置"))?
             .1;
         let config = source
             .data_dir
             .parent()
-            .context("No Swift support directory")?
+            .context(tr(
+                "No Swift support directory",
+                "未找到 Swift 版应用支持目录",
+            ))?
             .join("config.yaml");
         let port = crate::proxy::import_swift_config(&config, &crate::proxy::config_path())?;
         let store = cx.global_mut::<crate::prefs::Store>();
         store.prefs.proxy.port = port;
-        store.save().context("Proxy config was copied, but its port preference could not be saved; review CLIProxyAPI settings")?;
+        store.save().context(tr("Proxy config was copied, but its port preference could not be saved; review CLIProxyAPI settings", "已复制代理配置，但无法保存端口。请检查 CLIProxyAPI 设置"))?;
         Ok(())
     })();
     cx.global_mut::<Migration>().error =

@@ -1,6 +1,7 @@
 //! CLIProxyAPI page, from the Wonder "Page - Quotio CLIProxyAPI" artboard: a server
 //! card, configuration rows and the version card, plus the install, error and
 //! version-list states the artboard leaves out.
+use crate::i18n::{tr, tr_format};
 use std::time::Duration;
 
 use gpui_kit::assets::IconName;
@@ -25,23 +26,31 @@ impl SettingsWindow {
         let (busy, error) = (state.busy.clone(), state.error.clone());
         let page = page(
             "CLIProxyAPI",
-            "An optional local proxy for your AI tools. Quota monitoring works without it.",
+            tr(
+                "An optional local proxy for your AI tools. Quota monitoring works without it.",
+                "为 AI 工具提供可选的本地代理。关闭代理也能查看额度。",
+            ),
             &p,
         )
         .children(busy.map(|busy| banner(IconName::LoaderCircle, &busy, p.text_sub, &p)))
         .children(error.map(|error| banner(IconName::CircleAlert, &error, p.error, &p)));
         if proxy::installed(cx).is_empty() {
-            let install = button("install-proxy", "Install and run", ButtonKind::Primary, &p)
-                .on_click(|_, _, cx| proxy::install_latest(cx));
+            let install = button(
+                "install-proxy",
+                tr("Install and run", "安装并运行"),
+                ButtonKind::Primary,
+                &p,
+            )
+            .on_click(|_, _, cx| proxy::install_latest(cx));
             return page
                 .child(
                     section(
-                        "Not installed",
-                        "Quotio downloads the latest release from GitHub and checks it before running it.",
+                        tr("Not installed", "未安装"),
+                        tr("Quotio downloads the latest release from GitHub and checks it before running it.", "Quotio 会从 GitHub 下载最新版本，验证后再运行。"),
                         rows(
                             [row(
                                 "CLIProxyAPI",
-                                Some("Routes your AI tools through the accounts you sign in to.".into()),
+                                Some(tr("Routes your AI tools through the accounts you sign in to.", "将 AI 工具的请求转发到已登录的账号。").into()),
                                 install,
                                 &p,
                             )],
@@ -68,9 +77,14 @@ impl SettingsWindow {
             .clone()
             .unwrap_or_default();
         let (title, help) = match uptime {
-            Some(uptime) => ("Running", format!("{} · v{version}", up(uptime))),
-            None if proxy::restarting(cx) => ("Restarting…", format!("v{version}")),
-            None => ("Stopped", format!("v{version}")),
+            Some(uptime) => (
+                tr("Running", "运行中"),
+                format!("{} · v{version}", up(uptime)),
+            ),
+            None if proxy::restarting(cx) => {
+                (tr("Restarting…", "正在重启…"), format!("v{version}"))
+            }
+            None => (tr("Stopped", "已停止"), format!("v{version}")),
         };
         let running = uptime.is_some();
         let badge = div()
@@ -108,7 +122,7 @@ impl SettingsWindow {
                     button_with_icon(
                         "proxy-restart",
                         IconName::RotateCw,
-                        "Restart",
+                        tr("Restart", "重启"),
                         ButtonKind::Secondary,
                         p,
                     )
@@ -116,7 +130,7 @@ impl SettingsWindow {
                     .on_click(|_, _, cx| proxy::restart(cx)),
                 )
                 .child(
-                    button("proxy-stop", "Stop", ButtonKind::Secondary, p)
+                    button("proxy-stop", tr("Stop", "停止"), ButtonKind::Secondary, p)
                         .h(px(36.))
                         .text_color(p.error)
                         .child(div().size(px(10.)).rounded(px(2.)).bg(p.error))
@@ -128,7 +142,7 @@ impl SettingsWindow {
                 button_with_icon(
                     "proxy-start",
                     IconName::Play,
-                    "Start",
+                    tr("Start", "启动"),
                     ButtonKind::Primary,
                     p,
                 )
@@ -179,7 +193,7 @@ impl SettingsWindow {
                     .text_size(px(12.))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(p.text_soft)
-                    .child("ENDPOINT"),
+                    .child(tr("ENDPOINT", "服务地址")),
             )
             .child(
                 div()
@@ -207,32 +221,52 @@ impl SettingsWindow {
                     .hover(|s| s.opacity(0.85))
                     .child(icon(IconName::Copy, 14., p.text_sub))
                     .on_click(move |_, window, cx| {
-                        copy(copy_endpoint.clone(), "Endpoint copied.", window, cx)
+                        copy(
+                            copy_endpoint.clone(),
+                            tr("Endpoint copied.", "已复制服务地址。"),
+                            window,
+                            cx,
+                        )
                     }),
             )
             .children(api_key.map(|key| {
                 button_with_icon(
                     "copy-api-key",
                     IconName::KeyRound,
-                    "Copy API key",
+                    tr("Copy API key", "复制 API 密钥"),
                     ButtonKind::Secondary,
                     p,
                 )
-                .on_click(move |_, window, cx| copy(key.clone(), "API key copied.", window, cx))
+                .on_click(move |_, window, cx| {
+                    copy(
+                        key.clone(),
+                        tr("API key copied.", "已复制 API 密钥。"),
+                        window,
+                        cx,
+                    )
+                })
             }))
             .child(
-                button("open-dashboard", "Open dashboard", ButtonKind::Primary, p)
-                    .child(icon(IconName::ExternalLink, 14., p.on_strong))
-                    .on_click(move |_, window, cx| {
-                        // The dashboard asks for the management key; have it ready to paste.
-                        copy(
-                            management_key.clone(),
+                button(
+                    "open-dashboard",
+                    tr("Open dashboard", "打开控制面板"),
+                    ButtonKind::Primary,
+                    p,
+                )
+                .child(icon(IconName::ExternalLink, 14., p.on_strong))
+                .on_click(move |_, window, cx| {
+                    // The dashboard asks for the management key; have it ready to paste.
+                    copy(
+                        management_key.clone(),
+                        tr(
                             "Management key copied. Paste it to sign in.",
-                            window,
-                            cx,
-                        );
-                        cx.open_url(&dashboard);
-                    }),
+                            "已复制管理密钥，请粘贴密钥登录。",
+                        ),
+                        window,
+                        cx,
+                    );
+                    cx.open_url(&dashboard);
+                }),
             );
         div()
             .flex()
@@ -261,31 +295,42 @@ impl SettingsWindow {
                 .text_size(px(14.))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(p.text_soft.opacity(0.5))
-                .child("Save")
+                .child(tr("Save", "保存"))
                 .into_any_element()
         } else {
-            button("save-proxy-port", "Save", ButtonKind::Secondary, p)
-                .h(px(36.))
-                .on_click(cx.listener(|this, _, window, cx| {
-                    match this.proxy_port.read(cx).value().trim().parse::<u16>() {
-                        Ok(port) if port > 0 => {
-                            crate::prefs::update(cx, |prefs| prefs.proxy.port = port);
-                            if proxy::running(cx) {
-                                proxy::restart(cx);
-                            }
-                            window.push_notification(
-                                Notification::info(format!("CLIProxyAPI uses port {port}.")),
-                                cx,
-                            );
+            button(
+                "save-proxy-port",
+                tr("Save", "保存"),
+                ButtonKind::Secondary,
+                p,
+            )
+            .h(px(36.))
+            .on_click(cx.listener(|this, _, window, cx| {
+                match this.proxy_port.read(cx).value().trim().parse::<u16>() {
+                    Ok(port) if port > 0 => {
+                        crate::prefs::update(cx, |prefs| prefs.proxy.port = port);
+                        if proxy::running(cx) {
+                            proxy::restart(cx);
                         }
-                        _ => window.push_notification(
-                            Notification::error("Enter a port between 1 and 65535."),
+                        window.push_notification(
+                            Notification::info(tr_format!(
+                                "CLIProxyAPI uses port {port}.",
+                                "CLIProxyAPI 使用端口 {port}。"
+                            )),
                             cx,
-                        ),
+                        );
                     }
-                    cx.notify();
-                }))
-                .into_any_element()
+                    _ => window.push_notification(
+                        Notification::error(tr(
+                            "Enter a port between 1 and 65535.",
+                            "端口必须介于 1 和 65535 之间。",
+                        )),
+                        cx,
+                    ),
+                }
+                cx.notify();
+            }))
+            .into_any_element()
         };
         let port = div()
             .flex()
@@ -297,14 +342,23 @@ impl SettingsWindow {
             )
             .child(save);
         section(
-            "Configuration",
-            "Changing the port restarts the proxy.",
+            tr("Configuration", "配置"),
+            tr(
+                "Changing the port restarts the proxy.",
+                "更改端口后将重启代理。",
+            ),
             rows(
                 [
-                    row("Port", None, port, p),
+                    row(tr("Port", "端口"), None, port, p),
                     row(
-                        "Start with Quotio",
-                        Some("Launch the proxy automatically when Quotio opens.".into()),
+                        tr("Start with Quotio", "随 Quotio 启动"),
+                        Some(
+                            tr(
+                                "Launch the proxy automatically when Quotio opens.",
+                                "打开 Quotio 时自动启动代理。",
+                            )
+                            .into(),
+                        ),
                         toggle("proxy-auto-start", auto_start, true, p, |on, _, cx| {
                             crate::prefs::update(cx, |prefs| prefs.proxy.auto_start = *on)
                         }),
@@ -323,15 +377,19 @@ impl SettingsWindow {
     fn proxy_versions(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
         let state = proxy::get(cx);
         let active = crate::prefs::get(cx).proxy.version.clone();
-        let current = format!("You’re on v{}.", active.clone().unwrap_or_default());
+        let current = tr_format!(
+            "You’re on v{}.",
+            "当前版本为 v{}。",
+            active.clone().unwrap_or_default()
+        );
         let card = match state.upgrade.clone() {
             Some(release) => version_card(
                 IconName::CircleArrowUp,
                 p.primary,
                 p.primary.opacity(0.1),
-                format!("v{} is available", release.version),
+                tr_format!("v{} is available", "v{} 已发布", release.version),
                 current,
-                button("proxy-update", "Update", ButtonKind::Primary, p)
+                button("proxy-update", tr("Update", "更新"), ButtonKind::Primary, p)
                     .on_click(move |_, _, cx| proxy::install(release.clone(), cx)),
                 p,
             ),
@@ -339,10 +397,15 @@ impl SettingsWindow {
                 IconName::CircleCheck,
                 p.text_sub,
                 p.bg_weak,
-                "CLIProxyAPI is up to date",
+                tr("CLIProxyAPI is up to date", "CLIProxyAPI 已是最新版本"),
                 current,
-                button("proxy-check", "Check for updates", ButtonKind::Secondary, p)
-                    .on_click(|_, _, cx| proxy::check(cx)),
+                button(
+                    "proxy-check",
+                    tr("Check for updates", "检查更新"),
+                    ButtonKind::Secondary,
+                    p,
+                )
+                .on_click(|_, _, cx| proxy::check(cx)),
                 p,
             ),
         };
@@ -357,9 +420,9 @@ impl SettingsWindow {
             .text_color(p.text_sub)
             .child(icon(IconName::Layers, 15., p.text_sub))
             .child(if self.proxy_versions_open {
-                "Hide versions"
+                tr("Hide versions", "隐藏版本")
             } else {
-                "Manage versions…"
+                tr("Manage versions…", "管理版本…")
             })
             .on_click(cx.listener(|this, _, _, cx| {
                 this.proxy_versions_open = !this.proxy_versions_open;
@@ -375,8 +438,11 @@ impl SettingsWindow {
                 s.child(rows(version_list(active, p, cx), p))
             });
         section(
-            "Version",
-            "Quotio keeps the three most recent versions so you can roll back.",
+            tr("Version", "版本"),
+            tr(
+                "Quotio keeps the three most recent versions so you can roll back.",
+                "Quotio 保留最近三个版本，方便回退。",
+            ),
             content,
             p,
         )
@@ -399,14 +465,14 @@ fn version_list(
             let (activate, delete) = (version.clone(), version.clone());
             row(
                 format!("v{version}"),
-                Some("Installed".into()),
+                Some(tr("Installed", "已安装").into()),
                 div()
                     .flex()
                     .gap(px(8.))
                     .child(
                         button(
                             format!("activate-{version}"),
-                            "Use",
+                            tr("Use", "使用"),
                             ButtonKind::Secondary,
                             p,
                         )
@@ -416,7 +482,7 @@ fn version_list(
                         button_with_icon(
                             format!("delete-{version}"),
                             IconName::Trash,
-                            "Delete",
+                            tr("Delete", "删除"),
                             ButtonKind::Danger,
                             p,
                         )
@@ -428,10 +494,21 @@ fn version_list(
         .collect();
     match &proxy::get(cx).releases {
         None => items.push(row(
-            "Other versions",
-            Some("Install an earlier or pre-release version.".into()),
-            button("proxy-releases", "Show releases", ButtonKind::Secondary, p)
-                .on_click(|_, _, cx| proxy::load_releases(cx)),
+            tr("Other versions", "其他版本"),
+            Some(
+                tr(
+                    "Install an earlier or pre-release version.",
+                    "安装旧版或预发布版本。",
+                )
+                .into(),
+            ),
+            button(
+                "proxy-releases",
+                tr("Show releases", "查看发布版本"),
+                ButtonKind::Secondary,
+                p,
+            )
+            .on_click(|_, _, cx| proxy::load_releases(cx)),
             p,
         )),
         Some(releases) => items.extend(
@@ -444,15 +521,15 @@ fn version_list(
                         format!("v{}", release.version),
                         Some(
                             if release.prerelease {
-                                "Pre-release"
+                                tr("Pre-release", "预发布版")
                             } else {
-                                "Release"
+                                tr("Release", "正式版")
                             }
                             .into(),
                         ),
                         button(
                             format!("install-{}", release.version),
-                            "Install",
+                            tr("Install", "安装"),
                             ButtonKind::Secondary,
                             p,
                         )
@@ -505,9 +582,9 @@ fn version_card(
 fn up(uptime: Duration) -> String {
     let minutes = uptime.as_secs() / 60;
     match (minutes / 60, minutes % 60) {
-        (0, 0) => "Just started".into(),
-        (0, m) => format!("Up {m} m"),
-        (h, m) => format!("Up {h} h {m} m"),
+        (0, 0) => tr("Just started", "刚刚启动").into(),
+        (0, m) => tr_format!("Up {m} m", "已运行 {m} 分钟"),
+        (h, m) => tr_format!("Up {h} h {m} m", "已运行 {h} 小时 {m} 分钟"),
     }
 }
 

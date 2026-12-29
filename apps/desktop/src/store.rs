@@ -17,6 +17,7 @@ pub enum Clock {
 }
 
 pub struct QuotaStore {
+    pub(crate) google: crate::antigravity::State,
     host: Arc<dyn HostClient>,
     clock: Clock,
     /// Tracked accounts, for the tray and popup.
@@ -35,6 +36,7 @@ pub struct QuotaStore {
 impl QuotaStore {
     pub fn new(host: Arc<dyn HostClient>, clock: Clock, cx: &mut Context<Self>) -> Self {
         cx.spawn(async move |this, cx| {
+            let mut startup = true;
             loop {
                 let Ok(fetch) = this.update(cx, |this, _| this.host.snapshot()) else {
                     return;
@@ -52,17 +54,43 @@ impl QuotaStore {
                     let at = status["next_refresh_at"].as_str()?;
                     OffsetDateTime::parse(at, &Rfc3339).ok()
                 });
+                // The host clears its deadline while fetching other providers.
+                // Use the configured interval even when a host cycle is slow.
+                let Ok(settings) = this.update(cx, |store, cx| {
+                    (prefs::get(cx).track_antigravity
+                        && cx.global::<crate::antigravity::Runtime>().live)
+                        .then(|| store.host.call(Method::GET, "/v2/settings".into(), None))
+                }) else {
+                    return;
+                };
+                let interval = if let Some(settings) = settings {
+                    settings
+                        .await
+                        .ok()
+                        .and_then(|s| s["refresh_interval"].as_u64())
+                } else {
+                    None
+                };
                 let _ = this.update(cx, |this, cx| {
+                    if startup {
+                        // Reuse the first settings response. When settings are unavailable,
+                        // keep any cached observation until the next poll confirms the interval.
+                        this.restore_google(interval.unwrap_or(0), cx);
+                    } else if interval.is_some_and(|seconds| this.google.due(seconds)) {
+                        this.sync_google(cx);
+                    }
                     if this.next_refresh != next {
                         this.next_refresh = next;
                         cx.notify();
                     }
                 });
+                startup = false;
                 cx.background_executor().timer(POLL_INTERVAL).await;
             }
         })
         .detach();
         Self {
+            google: Default::default(),
             host,
             clock,
             overview: None,
@@ -132,9 +160,13 @@ impl QuotaStore {
     /// Recompute the views from the last snapshot, for instance after the user
     /// switches between remaining and used percentages.
     pub fn rebuild(&mut self, cx: &mut Context<Self>) {
-        let Some(snapshot) = &self.snapshot else {
+        let snapshot = self.snapshot.as_ref();
+        if snapshot.is_none() && !prefs::get(cx).track_antigravity {
+            self.overview = None;
+            self.all = None;
+            cx.notify();
             return;
-        };
+        }
         let (now, offset) = (self.now(), self.offset());
         let prefs = prefs::get(cx);
         let (used, total_usage, aggregation) = (
@@ -143,18 +175,25 @@ impl QuotaStore {
             prefs.model_aggregation,
         );
         let overview = |with_paused| {
-            model::overview(
-                snapshot,
-                now,
-                offset,
-                with_paused,
-                used,
-                total_usage,
-                aggregation,
-            )
+            let mut overview = snapshot
+                .map(|snapshot| {
+                    model::overview(
+                        snapshot,
+                        now,
+                        offset,
+                        with_paused,
+                        used,
+                        total_usage,
+                        aggregation,
+                    )
+                })
+                .unwrap_or_default();
+            self.google.append(&mut overview, now, offset, prefs);
+            overview
         };
-        self.overview = Some(overview(false));
-        self.all = Some(overview(true));
+        let (visible, all) = (overview(false), overview(true));
+        self.overview = Some(visible);
+        self.all = Some(all);
         cx.notify();
     }
 
@@ -213,6 +252,12 @@ impl QuotaStore {
 
     /// Ask the host to refresh, then pick up the result once providers have answered.
     pub fn refresh(&mut self, provider: Option<String>, cx: &mut Context<Self>) {
+        if provider
+            .as_deref()
+            .is_none_or(|p| p == crate::antigravity::PROVIDER_ID)
+        {
+            self.sync_google(cx);
+        }
         if self.refreshing {
             return;
         }

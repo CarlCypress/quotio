@@ -1,6 +1,7 @@
 //! Read-only sharing with the Quotio iPhone app over `/v2/sharing` and
 //! `/v2/clients`. The host keeps listeners only while it runs, so the app saves
 //! which connections are on and opens them again at launch, as the macOS app does.
+use crate::i18n::{tr, tr_format};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -31,9 +32,9 @@ impl Mode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Mode::LocalNetwork => "Local network",
+            Mode::LocalNetwork => tr("Local network", "局域网"),
             Mode::Tailscale => "Tailscale",
-            Mode::Proxy => "HTTPS proxy",
+            Mode::Proxy => tr("HTTPS proxy", "HTTPS 代理"),
         }
     }
 }
@@ -65,10 +66,10 @@ pub async fn set(host: Arc<dyn HostClient>, mode: Mode, on: bool, prefs: Prefs) 
         return host.call(Method::PUT, path(), Some(body)).await;
     }
     let body = if mode == Mode::Proxy {
-        let origin = prefs
-            .proxy_url
-            .filter(|url| !url.is_empty())
-            .context("enter the proxy’s https:// address first")?;
+        let origin = prefs.proxy_url.filter(|url| !url.is_empty()).context(tr(
+            "enter the proxy’s https:// address first",
+            "请先输入代理的 https:// 地址",
+        ))?;
         json!({
             "enabled": true,
             "mode": mode,
@@ -91,8 +92,9 @@ pub async fn set(host: Arc<dyn HostClient>, mode: Mode, on: bool, prefs: Prefs) 
             .find(|a| routed.as_deref() == Some(**a))
             .or(candidates.first())
             .with_context(|| {
-                format!(
+                tr_format!(
                     "this computer has no {} address",
+                    "本机没有可用的 {} 地址",
                     mode.label().to_lowercase()
                 )
             })?;
@@ -138,11 +140,11 @@ pub fn pairing_payload(created: &Value, endpoint: &Value) -> Result<String> {
         value
             .as_str()
             .map(str::to_owned)
-            .with_context(|| format!("the host did not return {what}"))
+            .with_context(|| tr_format!("the host did not return {what}", "后台服务未返回{what}"))
     };
     // The app decodes ISO 8601 dates without fractional seconds.
     let expires = OffsetDateTime::parse(
-        &text(&created["client"]["expires_at"], "an expiry")?,
+        &text(&created["client"]["expires_at"], tr("an expiry", "有效期"))?,
         &Rfc3339,
     )?
     .replace_nanosecond(0)?
@@ -151,16 +153,25 @@ pub fn pairing_payload(created: &Value, endpoint: &Value) -> Result<String> {
     payload.insert("pairing_version", json!(2));
     payload.insert(
         "origin",
-        json!(text(&endpoint["public_url"], "an address")?),
+        json!(text(&endpoint["public_url"], tr("an address", "地址"))?),
     );
     payload.insert("host_name", json!(host_name()));
-    payload.insert("host_id", json!(text(&created["host_id"], "a host id")?));
+    payload.insert(
+        "host_id",
+        json!(text(&created["host_id"], tr("a host id", "主机 ID"))?),
+    );
     payload.insert(
         "client_id",
-        json!(text(&created["client"]["id"], "a client id")?),
+        json!(text(
+            &created["client"]["id"],
+            tr("a client id", "客户端 ID")
+        )?),
     );
     payload.insert("expires_at", json!(expires));
-    payload.insert("token", json!(text(&created["token"], "a token")?));
+    payload.insert(
+        "token",
+        json!(text(&created["token"], tr("a token", "令牌"))?),
+    );
     if let Some(certificate) = endpoint["certificate"].as_str() {
         payload.insert("certificate", json!(certificate));
     }
