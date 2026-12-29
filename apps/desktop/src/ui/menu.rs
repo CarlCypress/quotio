@@ -413,7 +413,7 @@ impl Render for QuotaMenu {
                         .is_some_and(|d| frame.center().y > d.bounds().center().y)
                     {
                         let top = frame.bottom() - panel.size.height;
-                        crate::app::move_popup(window, point(frame.left(), top));
+                        crate::app::move_popup(window, point(frame.left(), top), cx);
                     }
                 }
             })
