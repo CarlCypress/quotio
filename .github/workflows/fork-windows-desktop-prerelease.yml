@@ -1,0 +1,195 @@
+name: Fork Windows desktop prerelease
+
+on:
+  push:
+    branches: [ci/windows-desktop-prerelease]
+    paths:
+      - '.github/workflows/fork-windows-desktop-prerelease.yml'
+
+permissions: {}
+concurrency:
+  group: fork-windows-desktop-prerelease
+  cancel-in-progress: false
+
+env:
+  SOURCE_SHA: 4375b9222da5fe5b570d5b4b38d16cf3ca8792be
+  DESKTOP_VERSION: '0.1.3'
+  RELEASE_TAG: fork-desktop-v0.1.3-windows.1
+
+jobs:
+  build:
+    name: Build and verify Windows x64 installer
+    if: github.repository == 'CarlCypress/quotio'
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      RUSTUP_TOOLCHAIN: '1.101.0'
+      CARGO_TERM_COLOR: never
+      PYTHONUTF8: '1'
+    steps:
+      - name: Check out exact merged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 4375b9222da5fe5b570d5b4b38d16cf3ca8792be
+          persist-credentials: false
+      - name: Validate source and version
+        run: |
+          if ((git rev-parse HEAD).Trim() -ne $env:SOURCE_SHA) { throw 'Unexpected source commit' }
+          $versionLine = Select-String -Path apps/desktop/Cargo.toml -Pattern '^version = "0\.1\.3"$'
+          if (!$versionLine) { throw 'Unexpected desktop package version' }
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: Install pinned Rust toolchain and packaging dependency
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Rust installation failed' }
+          python -m pip install --disable-pip-version-check Pillow==10.4.0
+          if ($LASTEXITCODE -ne 0) { throw 'Pillow installation failed' }
+      - name: Fetch and verify installer compiler
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP 'quotio-pack-tools'
+          New-Item -ItemType Directory -Path $tools -Force | Out-Null
+          $compiler = Join-Path $tools 'inno.nupkg'
+          $zh = Join-Path $tools 'ChineseSimplified.isl'
+          Invoke-WebRequest 'https://api.nuget.org/v3-flatcontainer/tools.innosetup/6.7.3/tools.innosetup.6.7.3.nupkg' -OutFile $compiler
+          Invoke-WebRequest 'https://raw.githubusercontent.com/jrsoftware/issrc/cbea1b6e3e14bf57f315abc1ef7b1af5c21bc744/Files/Languages/ChineseSimplified.isl' -OutFile $zh
+          if ((Get-FileHash $compiler).Hash -ne 'F780898E402FF80612CC8D9FCB8C6E02932BD1CB4C900FFDAA31F9341CFB49F4') { throw 'Unexpected compiler package hash' }
+          if ((Get-FileHash $zh).Hash -ne 'E0B0B350E2245F3C5E65586DFE43D574F6E7F06F2261149ABA284954B3FC9A8D') { throw 'Unexpected Chinese translation hash' }
+          python -m zipfile -e $compiler (Join-Path $tools 'inno')
+          if ($LASTEXITCODE -ne 0) { throw 'Compiler extraction failed' }
+          $iscc = Join-Path $tools 'inno\tools\ISCC.exe'
+          if ((Get-AuthenticodeSignature $iscc).Status -ne 'Valid') { throw 'Invalid Inno Setup Authenticode signature' }
+          "QUOTIO_ISCC=$iscc" >> $env:GITHUB_ENV
+          "QUOTIO_CHINESE=$zh" >> $env:GITHUB_ENV
+      - name: Build installer and portable archive
+        run: |
+          python apps/desktop/scripts/windows/release.py --iscc "$env:QUOTIO_ISCC" --chinese "$env:QUOTIO_CHINESE" --output dist/windows-x64
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
+      - name: Verify package checksums and portable executable
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = Resolve-Path dist/windows-x64
+          $stem = "Quotio-$env:DESKTOP_VERSION-Windows-x64"
+          $assets = @("$stem-Setup.exe", "$stem-Portable.zip")
+          $manifest = Get-Content (Join-Path $out 'SHA256SUMS.txt')
+          if ($manifest.Count -ne 2) { throw 'Unexpected checksum manifest' }
+          foreach ($name in $assets) {
+            $file = Join-Path $out $name
+            if (!(Test-Path $file)) { throw "Missing $name" }
+            $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($manifest -cnotcontains "$hash  $name") { throw "Hash mismatch: $name" }
+          }
+          $extract = Join-Path $env:RUNNER_TEMP 'quotio-portable'
+          python -m zipfile -t (Join-Path $out "$stem-Portable.zip")
+          if ($LASTEXITCODE -ne 0) { throw 'Invalid portable ZIP' }
+          Expand-Archive -Path (Join-Path $out "$stem-Portable.zip") -DestinationPath $extract
+          $portable = Join-Path $extract 'Quotio'
+          foreach ($name in @('quotio-desktop.exe','LICENSE.txt','Inter-OFL.txt','THIRD-PARTY-NOTICES.txt','README-Windows.txt')) {
+            if (!(Test-Path (Join-Path $portable $name))) { throw "Missing payload: $name" }
+          }
+          python -c "import subprocess,sys; assert subprocess.check_output([sys.argv[1], '--version'], text=True).strip() == 'quotio-desktop 0.1.3'" (Join-Path $portable 'quotio-desktop.exe')
+          if ($LASTEXITCODE -ne 0) { throw 'Portable version check failed' }
+          "QUOTIO_PORTABLE=$portable" >> $env:GITHUB_ENV
+      - name: Smoke-test per-user installation and uninstallation
+        run: |
+          $stem = "Quotio-$env:DESKTOP_VERSION-Windows-x64"
+          $setup = (Resolve-Path "dist/windows-x64/$stem-Setup.exe").Path
+          $install = Join-Path $env:LOCALAPPDATA 'Programs\Quotio'
+          if (Test-Path $install) { throw 'Smoke-test directory is not clean' }
+          $p = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-') -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Installer exited $($p.ExitCode)" }
+          foreach ($file in Get-ChildItem -File $env:QUOTIO_PORTABLE) {
+            $installed = Join-Path $install $file.Name
+            if (!(Test-Path $installed)) { throw "File not installed: $($file.Name)" }
+            if ((Get-FileHash $installed).Hash -ne (Get-FileHash $file.FullName).Hash) { throw "Installed payload mismatch: $($file.Name)" }
+          }
+          python -c "import subprocess,sys; assert subprocess.check_output([sys.argv[1], '--version'], text=True).strip() == 'quotio-desktop 0.1.3'" (Join-Path $install 'quotio-desktop.exe')
+          if ($LASTEXITCODE -ne 0) { throw 'Installed executable version check failed' }
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Quotio.lnk'
+          if (!(Test-Path $shortcut)) { throw 'Start menu shortcut missing' }
+          $uninstaller = Get-ChildItem $install -Filter 'unins*.exe' | Select-Object -First 1
+          if (!$uninstaller) { throw 'Uninstaller missing' }
+          $p = Start-Process -FilePath $uninstaller.FullName -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART') -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Uninstaller exited $($p.ExitCode)" }
+          if (Test-Path (Join-Path $install 'quotio-desktop.exe')) { throw 'Uninstall left executable behind' }
+      - name: Upload verified Windows artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Quotio-0.1.3-Windows-x64
+          path: |
+            dist/windows-x64/Quotio-0.1.3-Windows-x64-Setup.exe
+            dist/windows-x64/Quotio-0.1.3-Windows-x64-Portable.zip
+            dist/windows-x64/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish unofficial Windows prerelease
+    if: github.repository == 'CarlCypress/quotio'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download verified artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Quotio-0.1.3-Windows-x64
+          path: artifacts
+      - name: Verify checksums
+        working-directory: artifacts
+        run: |
+          set -euo pipefail
+          test -f Quotio-0.1.3-Windows-x64-Setup.exe
+          test -f Quotio-0.1.3-Windows-x64-Portable.zip
+          test "$(wc -l < SHA256SUMS.txt)" -eq 2
+          sha256sum --check --strict SHA256SUMS.txt
+      - name: Publish release
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite."
+            exit 1
+          fi
+          cat > RELEASE_NOTES.md <<'NOTES'
+          ## Quotio Desktop v0.1.3 — Windows x64 (unofficial fork prerelease)
+
+          A manual-download community build of the merged `master` source, separate from the legacy macOS backport releases. It is not an official Quotio release.
+
+          ### Changes
+          - [Fork PR #1](https://github.com/CarlCypress/quotio/pull/1): per-user Inno Setup installer and matching portable archive, Simplified Chinese language option, Windows tray improvements, browser-based Antigravity CLI sign-in, and stacked Codex/Antigravity usage trends (daily, weekly, monthly).
+          - [Fork PR #2](https://github.com/CarlCypress/quotio/pull/2): resolve the desktop Clippy error in the iPhone pairing expiry formatter without changing date formatting.
+          - Both contributions are by [@InYvn](https://github.com/InYvn); upstream Quotio maintainers and contributors retain their original credit and MIT license.
+
+          ### Downloads
+          - `Quotio-0.1.3-Windows-x64-Setup.exe`: per-user installation; no administrator privileges required.
+          - `Quotio-0.1.3-Windows-x64-Portable.zip`: extract the complete archive before running the application.
+          - `SHA256SUMS.txt`: integrity checksums for the two downloads. License and third-party notices are included in both distributions.
+
+          ### Validation and limitations
+          - [Desktop checks on the merged source](https://github.com/CarlCypress/quotio/actions/runs/52520452944) passed on Windows, Linux, and macOS.
+          - This release pipeline builds the exact merged commit with locked dependencies and checks both hashes, the portable/installed executable versions, installer payload equivalence, Start menu shortcut and silent install/uninstall on a clean Windows x64 runner.
+          - No live Google or Codex account credentials are used in the release pipeline. Runtime account functionality was verified by the original contributor as described in PR #1; this pipeline does not independently exercise live accounts.
+          - Windows 11 x64 is recommended. Antigravity requires the separately installed official Google CLI with `usage --json`; this build follows its active account. Antigravity Token trends are device-local, not account-wide.
+          - **The installer and executable are unsigned.** Download only from a trusted source and verify the checksum. Do not bypass unexpected security warnings.
+          - The upstream automatic update channel and signature verification are unchanged. This fork release is for manual installation only and does not update or replace the older macOS releases.
+          - Source commit: `4375b9222da5fe5b570d5b4b38d16cf3ca8792be`.
+          NOTES
+          printf '\n[Release build and verification](https://github.com/%s/actions/runs/%s).\n' "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> RELEASE_NOTES.md
+          gh release create "$RELEASE_TAG" \
+            artifacts/Quotio-0.1.3-Windows-x64-Setup.exe \
+            artifacts/Quotio-0.1.3-Windows-x64-Portable.zip \
+            artifacts/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" \
+            --title "Quotio Desktop v0.1.3 — Windows Edition" \
+            --notes-file RELEASE_NOTES.md --prerelease --latest=false
