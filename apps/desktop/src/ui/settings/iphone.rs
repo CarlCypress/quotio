@@ -688,7 +688,7 @@ impl PairFlow {
                 let expires = created["client"]["expires_at"]
                     .as_str()
                     .and_then(|at| OffsetDateTime::parse(at, &Rfc3339).ok())
-                    .map_or_else(String::new, |at| crate::i18n::month_day(at));
+                    .map_or_else(String::new, crate::i18n::month_day);
                 anyhow::Ok((Arc::new(Image::from_bytes(ImageFormat::Svg, svg)), expires))
             }
             .await;
